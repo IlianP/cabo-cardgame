@@ -1,14 +1,7 @@
 # Status
 
-Führende Liste der offenen Punkte für dieses Repo. Es gibt kein cotrack-Projekt dazu;
-diese Datei ist die Quelle.
+Die offenen Punkte dieses Repos stehen in cotrack: Projekt „games“ (Kürzel GAM), Label `cabo` –
+https://cotrack.ilianos1.workers.dev/#games
 
-Kennungen werden nie neu vergeben: **A** Aufgabe (Du/KI), **D** Entscheidung,
-**I** Idee, **W** Warnung. Erledigtes wird entfernt.
-
-## Offene Punkte
-
-Zurzeit keine.
-
-<!-- Eine Zeile pro Punkt: Kennung · Stichwort · Quelle · Status.
-     Zuletzt vergeben: A8, D2, I3 – nächste Kennungen A9, D3, I4, W1. -->
+Zuordnung: `COTRACK.md` im Repo-Root. Frühere Kennungen dieser Datei (bis A8, D2, I3) sind
+damit abgelöst; die Kennungen in cotrack zählen für sich.
