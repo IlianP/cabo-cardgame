@@ -103,8 +103,9 @@ liegen je zweimal im Deck, alle Werte von 1 bis 12 je viermal. Die 0 ist die bes
 
 **Mehrfach-Ablage.** Statt einer einzelnen Karte darf man beim Ziehen auch mehrere eigene
 Karten *gleichen Wertes* gemeinsam abwerfen: ansagen, aufdecken, und danach mit weniger
-Karten weiterspielen – die gezogene Karte kommt auf einen der frei gewordenen Plätze.
-Stimmen die Werte nicht überein, wird alles wieder verdeckt und der Zug ist verloren.
+Karten weiterspielen – die gezogene Karte kommt auf den vordersten frei gewordenen Platz.
+Stimmen die Werte nicht überein, haben trotzdem alle die Karten gesehen; sie kommen verdeckt
+zurück, die gezogene geht auf die Ablage und der Zug ist verloren.
 
 **Kartenkräfte** (nur beim Abwerfen einer frisch gezogenen Karte):
 
@@ -273,7 +274,7 @@ früher verraten als das Spiel selbst.
 npm test
 ```
 
-147 Tests decken Deckaufbau, Kartenkräfte, Mehrfach-Ablage mit richtiger und falscher Ansage,
+149 Tests decken Deckaufbau, Kartenkräfte, Mehrfach-Ablage mit richtiger und falscher Ansage,
 Nachmischen bei leerem Stapel, die Abrechnung inklusive Strafpunkten und Gleichstand,
 Shoot the Moon, Punktlandung, Startspielerwechsel, Spielende und das Speichern ab –
 dazu den Ereignis-Verlauf, den Debug-Bericht, die Sichten-Filterung und den

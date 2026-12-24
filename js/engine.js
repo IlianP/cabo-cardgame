@@ -57,6 +57,23 @@ export function viewerOf(state) {
   }
 }
 
+/**
+ * Mehrfach-Ablage: auf welchem der frei werdenden Plätze die gezogene Karte
+ * landet – immer auf dem vordersten. Die Regeln verlangen nur *irgendeinen*
+ * davon; damit das am Tisch niemand erraten muss, sagt die Oberfläche es
+ * schon bei der Auswahl an und fragt dafür hier nach.
+ */
+export function landingSlot(slots) {
+  return slots.length ? Math.min(...slots) : null;
+}
+
+/** „Platz 3 bleibt leer“ / „Platz 3 und 4 bleiben leer“ */
+function emptySlotsText(slots) {
+  const nos = slots.map((slot) => slot + 1).sort((a, b) => a - b);
+  if (nos.length === 1) return `Platz ${nos[0]} bleibt leer`;
+  return `Platz ${nos.slice(0, -1).join(', ')} und ${nos.at(-1)} bleiben leer`;
+}
+
 const fail = (msg) => {
   throw new GameError(msg);
 };
@@ -522,13 +539,16 @@ export class CaboGame {
       },
     );
 
+    const landing = landingSlot(slots);
     // Angesagt wird immer offen – auch die misslungene Ansage.
     this._reveal({
       cards: slots.map((slot) => ({ owner: s.current, slot, cardId: hand[slot] })),
       title: hit ? 'Passt!' : 'Nicht gleich',
       note: hit
-        ? `${slots.length}× die ${values[0]} – diese Karten sind weg.`
-        : 'Die Werte sind nicht alle gleich. Alles wird wieder verdeckt, der Zug ist verloren.',
+        ? `${slots.length}× die ${values[0]} – diese Karten sind weg. Die gezogene Karte kommt auf Platz ${
+            landing + 1
+          }, ${emptySlotsText(slots.filter((slot) => slot !== landing))}.`
+        : 'Die Werte sind nicht alle gleich. Die Karten kommen verdeckt zurück an ihren Platz, die gezogene auf die Ablage – der Zug ist verloren.',
       isPublic: true,
       next: 'multiResolve',
     });
@@ -549,8 +569,7 @@ export class CaboGame {
         player.hand[slot] = null;
         this._forgetSlot(s.current, slot);
       }
-      // Die gezogene Karte kommt auf den ersten frei gewordenen Platz.
-      const target = sorted[0];
+      const target = landingSlot(slots);
       player.hand[target] = s.drawn;
       s.knowledge[s.current][target] = s.drawn;
       this.log(
@@ -865,7 +884,7 @@ export class CaboGame {
     };
 
     s.nextStart = r.winnerStarts
-      ? this._roundWinner(winners)
+      ? this._roundWinner(moon >= 0 ? [moon] : winners)
       : (s.startPlayer + 1) % s.players.length;
 
     s.phase = PHASE.ROUND_END;
