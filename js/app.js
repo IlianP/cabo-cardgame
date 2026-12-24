@@ -283,8 +283,11 @@ bleiben alle Karten verdeckt liegen und dürfen nicht umsortiert werden.</p>
 <h3>Mehrfach-Ablage</h3>
 <p>Statt nur einer Karte darfst du beim Ziehen auch <b>mehrere eigene Karten gleichen Wertes</b>
 gemeinsam abwerfen. Du sagst es an, deckst sie auf – und spielst danach mit weniger Karten
-weiter, die gezogene Karte kommt auf einen der frei gewordenen Plätze. Stimmt der Wert nicht
-überein, wird alles wieder verdeckt und der Zug ist verloren.</p>
+weiter: Die gezogene Karte kommt auf den vordersten frei gewordenen Platz, die anderen bleiben
+leer. Stimmt der Wert nicht überein, kommen die Karten verdeckt zurück, die gezogene geht auf die
+Ablage und der Zug ist verloren.</p>
+<p>Beim Auswählen bleibt noch alles verdeckt. Erst mit der Ansage werden die Karten aufgedeckt –
+und zwar für <b>alle</b>, auch wenn du danebenliegst.</p>
 
 <h3>Kartenkräfte</h3>
 <p>Sie wirken nur, wenn du die Karte frisch vom verdeckten Stapel gezogen und dann abgeworfen hast.</p>
@@ -303,7 +306,9 @@ noch genau einen Zug, danach wird aufgedeckt.</p>
   <li>Wer Cabo gerufen hat und nicht am niedrigsten liegt, notiert seine Kartensumme
       <b>plus Strafpunkte</b>.</li>
   <li>Alle übrigen bekommen ihre Kartensumme gutgeschrieben.</li>
-  <li>Bei Gleichstand um die niedrigste Summe gewinnt der Cabo-Sager.</li>
+  <li>Bei Gleichstand um die niedrigste Summe gewinnt, wer Cabo gerufen hat, und
+      bekommt 0 Punkte; die anderen zählen ihre Summe. War der Cabo-Rufer nicht beteiligt, bekommen alle
+      Gleichstehenden 0 Punkte.</li>
 </ul>
 <p>Sobald jemand über der Zielpunktzahl liegt, endet das Spiel – gewonnen hat, wer am wenigsten
 Punkte hat.</p>

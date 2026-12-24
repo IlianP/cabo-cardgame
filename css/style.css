@@ -392,6 +392,13 @@ input.pin-input { flex: 0 0 96px; text-align: center; letter-spacing: .3em; }
   font-size: 14px; line-height: 22px; text-align: center; font-weight: 700;
   box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
 }
+.card--landing::after {
+  content: "neu hierher";
+  position: absolute; bottom: 12%; left: 50%; transform: translateX(-50%);
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  background: var(--gold); color: #2c2205;
+  font-size: clamp(10px, calc(var(--card-w) * .13), 14px); font-weight: 600;
+}
 .card--known::after {
   content: "";
   position: absolute; top: 5px; right: 5px;
@@ -539,6 +546,24 @@ input.pin-input { flex: 0 0 96px; text-align: center; letter-spacing: .3em; }
 .reveal-hint { font-size: 14px; color: var(--gold); min-height: 1.3em; }
 .reveal-cards { display: flex; gap: 16px; }
 .reveal-cards .card { --card-w: clamp(130px, 34vw, 190px); }
+/* Mehrfach-Ablage: bis zu vier Karten müssen nebeneinander auf ein Handy. */
+.reveal-cards.is-many .card {
+  --card-w: min(190px, 34vw, calc((100vw - 48px - (var(--n) - 1) * 16px) / var(--n)));
+}
+
+/* Mehrfach-Ablage: die eigene Reihe danach, mit der neuen Karte an ihrem Platz. */
+.reveal-hand { display: flex; justify-content: center; gap: 10px; }
+.landing { display: grid; justify-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.landing .card { --card-w: clamp(44px, 9vw, 62px); }
+.landing b { display: block; text-align: center; font-weight: 600; }
+.landing.is-new { color: var(--gold); }
+.landing.is-new .card {
+  outline: 3px solid var(--gold); outline-offset: 2px;
+  animation: landing-drop .55s .35s cubic-bezier(.28, .72, .3, 1) backwards;
+}
+@keyframes landing-drop {
+  from { transform: translateY(-70px) scale(1.25); opacity: 0; }
+}
 
 .hold-wrap { position: relative; display: grid; place-items: center; }
 .hold-wrap .timer-ring {
@@ -585,7 +610,9 @@ input.pin-input { flex: 0 0 96px; text-align: center; letter-spacing: .3em; }
 /* In der Abrechnung zählt Lesbarkeit: dort werden die Karten zu kleinen
    farbigen Plättchen mit mittiger Zahl, ohne Motiv und ohne Eck-Index. */
 .result-hand .card { --card-w: 40px; box-shadow: none; }
-.result-hand .card--art { background-image: none; }
+.result-hand .card--up {
+  background: linear-gradient(160deg, hsl(var(--hue) 62% 95%), hsl(var(--hue) 50% 80%));
+}
 .result-hand .card-power,
 .result-hand .card-num--br { display: none; }
 .result-hand .card-num--tl {
@@ -595,6 +622,15 @@ input.pin-input { flex: 0 0 96px; text-align: center; letter-spacing: .3em; }
   padding: 0;
 }
 .result-table--standings td:nth-child(2) { text-align: left; }
+/* Handy hochkant: das Blatt bleibt eine Reihe, statt sich zu stapeln. */
+@media (max-width: 480px) {
+  .result-table { font-size: 14px; }
+  .result-table th, .result-table td { padding: 8px 3px; }
+  .result-table thead th { font-size: 10px; letter-spacing: 0; }
+  .result-hand { flex-wrap: nowrap; gap: 3px; }
+  .result-hand .card { --card-w: 22px; border-radius: 5px; }
+  .result-hand .card-num--tl { font-size: 13px; }
+}
 .banner {
   border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 15px; line-height: 1.45;
   background: rgba(230, 184, 86, .16); border: 1px solid rgba(230, 184, 86, .4);
@@ -640,6 +676,14 @@ input.pin-input { flex: 0 0 96px; text-align: center; letter-spacing: .3em; }
   .me .card { --card-w: clamp(60px, 8vw, 92px); }
   #table { padding: 6px 10px; gap: 4px; }
   #actions { padding: 8px 12px calc(8px + var(--safe-b)); }
+
+  /* Flacher Bildschirm: Karten, neue Reihe und „Weiter“ ohne Scrollen. */
+  .reveal-inner:has(.is-many) { gap: 8px; max-width: none; }
+  .reveal-inner:has(.is-many) .reveal-note { max-width: none; }
+  .reveal-cards.is-many .card { --card-w: 56px; }
+  .landing { gap: 4px; }
+  .landing .card { --card-w: 30px; }
+  .landing b { display: inline; margin-left: .4em; }
 }
 
 @media (prefers-reduced-motion: reduce) {

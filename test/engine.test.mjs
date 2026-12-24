@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CaboGame, PHASE, GameError } from '../js/engine.js';
+import { CaboGame, PHASE, GameError, landingSlot } from '../js/engine.js';
 import { createDeck, mulberry32, copiesOf, powerOf, POWER } from '../js/deck.js';
 
 // ------------------------------------------------------------- Hilfsmittel
@@ -268,6 +268,32 @@ test('Mehrfach-Ablage: richtige Ansage macht Plätze frei', () => {
   assert.equal(game.state.phase, PHASE.HANDOFF, 'der Zug ist vorbei');
 });
 
+test('Mehrfach-Ablage: die gezogene Karte kommt auf den angesagten Platz', () => {
+  // Bewusst in anderer Reihenfolge angetippt als die Plätze liegen.
+  for (const [picked, slot, empty] of [
+    [[3, 0, 2], 0, 'Platz 3 und 4 bleiben leer'],
+    [[3, 1], 1, 'Platz 4 bleibt leer'],
+    [[2, 3, 1], 1, 'Platz 3 und 4 bleiben leer'],
+  ]) {
+    const game = newGame(['Anna', 'Bea']);
+    completeInitialPeeks(game);
+    const hand = ['v9-0', 'v10-0', 'v11-0', 'v12-0'];
+    picked.forEach((at, i) => (hand[at] = `v7-${i}`));
+    setHands(game, [hand, ['v1-0', 'v2-0', 'v3-0', 'v4-0']]);
+    stackDeck(game, 0);
+    game.drawFromDeck();
+    game.startMultiDiscard();
+    for (const at of picked) game.selectCard(0, at);
+
+    assert.equal(landingSlot(game.state.multi.slots), slot);
+    game.confirmMultiDiscard();
+    assert.match(game.state.reveal.note, new RegExp(`auf Platz ${slot + 1}, ${empty}`));
+    assert.doesNotMatch(game.state.reveal.note, /\b0\b/, 'der Wert der gezogenen Karte bleibt geheim');
+    game.ackReveal();
+    assert.equal(game.state.players[0].hand[slot], 'v0-0');
+  }
+});
+
 test('Mehrfach-Ablage: falsche Ansage kostet den Zug', () => {
   const game = newGame(['Anna', 'Bea']);
   completeInitialPeeks(game);
@@ -444,6 +470,19 @@ test('der Gewinner der Vorrunde beginnt die nächste', () => {
   assert.deepEqual(game.state.roundResult.winners, [2]);
   game.nextRound();
   assert.equal(game.state.startPlayer, 2, 'Cem beginnt Runde 2');
+});
+
+test('nach Shoot the Moon beginnt, wer es geschafft hat', () => {
+  const game = newGame(['Anna', 'Bea'], { winnerStarts: true, shootTheMoon: true });
+  completeInitialPeeks(game);
+  setHands(game, [
+    ['v1-0', 'v2-0', 'v3-0', 'v4-0'], // niedrigste Summe, bekommt aber 50
+    ['v12-0', 'v12-1', 'v13-0', 'v13-1'],
+  ]);
+  callCaboAndFinish(game, 0);
+  assert.deepEqual(game.state.roundResult.points, [50, 0]);
+  game.nextRound();
+  assert.equal(game.state.startPlayer, 1);
 });
 
 test('ohne die Regel wechselt der Startspieler einfach reihum', () => {

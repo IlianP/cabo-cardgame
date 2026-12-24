@@ -7,7 +7,7 @@
  * Phase `reveal`.
  */
 
-import { PHASE, legalActions, canSelectCard, viewerOf } from './engine.js';
+import { PHASE, legalActions, canSelectCard, viewerOf, landingSlot } from './engine.js';
 import { POWER, POWER_NAME, MAX_VALUE } from './deck.js';
 import { artFor, CARD_BACK } from './art.js';
 import { attachReveal, makeTimerRing } from './privacy.js';
@@ -42,6 +42,7 @@ const el = {
   revealTitle: $('reveal-title'),
   revealNote: $('reveal-note'),
   revealCards: $('reveal-cards'),
+  revealHand: $('reveal-hand'),
   revealHint: $('reveal-hint'),
   revealOk: $('reveal-ok'),
   modal: $('modal'),
@@ -152,6 +153,12 @@ function isChosen(s, owner, slot) {
   return false;
 }
 
+/** Landet hier gleich die gezogene Karte, falls die Ansage stimmt? */
+function isLanding(s, owner, slot) {
+  if (s.phase !== PHASE.MULTI || owner !== s.current) return false;
+  return s.multi.slots.length >= 2 && landingSlot(s.multi.slots) === slot;
+}
+
 // -------------------------------------------------------------- Zeichnen
 
 function renderHud() {
@@ -179,6 +186,7 @@ function seatMarkup(s, player, isViewer) {
       const classes = [];
       let extra = `data-owner="${player.id}" data-slot="${slot}"`;
       if (isSelectable(s, player.id, slot)) classes.push('card--target');
+      if (isLanding(s, player.id, slot)) classes.push('card--landing');
       if (isChosen(s, player.id, slot)) classes.push('card--chosen');
       if (
         isViewer &&
@@ -347,8 +355,10 @@ function describe() {
       return {
         prompt:
           n < 2
-            ? 'Wähle mindestens zwei eigene Karten, von denen du glaubst, dass sie denselben Wert haben.'
-            : `<b>${n} Karten</b> gewählt. Stimmt der Wert nicht überein, ist der Zug verloren.`,
+            ? 'Wähle mindestens zwei eigene Karten, von denen du glaubst, dass sie denselben Wert haben. Aufgedeckt wird erst bei der Ansage – dann für alle.'
+            : `<b>${n} Karten</b> gewählt. Sind sie gleich, kommt die gezogene Karte auf <b>Platz ${
+                landingSlot(s.multi.slots) + 1
+              }</b>. Wenn nicht, ist der Zug verloren.`,
         buttons: [
           {
             label: 'Ansagen und aufdecken',
@@ -469,6 +479,8 @@ function renderReveal() {
   el.revealNote.textContent = r.note || '';
   el.revealNote.classList.toggle('hidden', !r.note);
   el.revealCards.innerHTML = '';
+  el.revealCards.classList.toggle('is-many', r.cards.length > 1);
+  el.revealCards.style.setProperty('--n', r.cards.length);
   revealSeen = r.isPublic;
 
   for (const entry of r.cards) {
@@ -489,12 +501,42 @@ function renderReveal() {
     }
   }
 
+  renderLanding(s);
+
   el.revealHint.textContent = r.isPublic
-    ? 'Alle dürfen mitschauen.'
+    ? 'Offen für alle – zeig das Tablet kurz in die Runde.'
     : settings().holdToReveal
       ? 'Halte den Finger auf die Karte. Loslassen versteckt sie sofort.'
       : 'Tippe auf die Karte. Sie verschwindet automatisch wieder.';
   el.revealOk.disabled = !revealSeen;
+}
+
+/**
+ * Nach einer richtigen Ansage: die eigene Reihe, wie sie gleich aussieht.
+ *
+ * Direkt nach „Weiter“ kommt der Sperrbildschirm – wer abgelegt hat, sähe
+ * den Tisch also erst eine Runde später wieder. Deshalb steht hier, wo die
+ * gezogene Karte landet. Gezeigt werden nur Rückseiten: Auf diesen
+ * Bildschirm schauen alle.
+ */
+function renderLanding(s) {
+  const show = Boolean(s.multi?.hit);
+  el.revealHand.classList.toggle('hidden', !show);
+  el.revealHand.innerHTML = '';
+  if (!show) return;
+
+  const target = landingSlot(s.multi.slots);
+  el.revealHand.innerHTML = s.players[s.current].hand
+    .map((id, slot) => {
+      const isNew = slot === target;
+      const filled = isNew || (id != null && !s.multi.slots.includes(slot));
+      const state = isNew ? 'neu' : filled ? '' : 'leer';
+      return `<div class="landing${isNew ? ' is-new' : ''}">
+          <div class="card ${filled ? 'card--down' : 'card--empty'}"></div>
+          <span>Platz ${slot + 1}${state ? `<b>${state}</b>` : ''}</span>
+        </div>`;
+    })
+    .join('');
 }
 
 // ---------------------------------------------------------------- Dialoge
@@ -525,7 +567,7 @@ export function closeModal() {
 function confirmCabo() {
   showModal({
     title: 'Cabo rufen?',
-    body: '<p>Alle anderen bekommen noch genau einen Zug, danach wird aufgedeckt. Liegst du nicht am niedrigsten, kostet das Strafpunkte.</p>',
+    body: '<p>Alle anderen bekommen noch genau einen Zug, danach wird aufgedeckt. Liegst du nicht am niedrigsten, kostet das Strafpunkte. Bei Gleichstand gewinnst du.</p>',
     actions: [
       { label: 'Abbrechen' },
       { label: 'Cabo!', kind: 'danger', run: () => guard(() => game.callCabo()) },
@@ -553,6 +595,12 @@ function roundResultBody() {
     banner = `<div class="banner">${
       r.reason === 'deckEmpty' ? 'Der Nachziehstapel war leer. ' : ''
     }Ohne Cabo-Ruf bekommt die niedrigste Summe 0 Punkte: <b>${esc(zeroed.join(', '))}</b>.</div>`;
+  } else if (r.callerOk && r.winners.length > 1) {
+    const caller = esc(s.players[r.caller].name);
+    const others = r.winners.filter((id) => id !== r.caller).map((id) => s.players[id].name);
+    banner = `<div class="banner">Gleichstand: <b>${caller}</b> und <b>${esc(
+      others.join(', '),
+    )}</b> haben je ${r.sums[r.caller]}. Dann gewinnt, wer Cabo gerufen hat – 0 Punkte für <b>${caller}</b>, alle anderen zählen ihre Summe.</div>`;
   } else if (r.callerOk) {
     banner = `<div class="banner"><b>${esc(
       s.players[r.caller].name,
