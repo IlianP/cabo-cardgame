@@ -414,7 +414,9 @@ function handPrompt(view) {
   }
   if (view.phase === 'turn' && view.turn.mine) return 'Ziehen, Ablage nehmen oder Cabo rufen.';
   if (view.phase === 'drawn' && view.turn.mine) {
-    return 'Tausche gegen eine deiner Karten – oder wirf die gezogene ab.';
+    return view.turn.drawnFrom === 'discard'
+      ? 'Tausche gegen eine deiner Karten.'
+      : 'Tausche gegen eine deiner Karten – oder wirf die gezogene ab.';
   }
   if (view.phase === 'multi' && view.turn.mine) return 'Wähle mindestens zwei gleiche Karten.';
   if (view.phase === 'power' && view.turn.mine) return `${view.power.name}: wähle eine Karte.`;

@@ -275,16 +275,17 @@ bleiben alle Karten verdeckt liegen und dürfen nicht umsortiert werden.</p>
 <ul>
   <li><b>Vom Stapel ziehen.</b> Danach tauschst du die Karte gegen eine deiner eigenen (die alte
       kommt offen auf die Ablage) – oder du wirfst die gezogene Karte direkt ab und nutzt ihre Kraft.</li>
-  <li><b>Die oberste Ablagekarte nehmen.</b> Die musst du gegen eine eigene Karte tauschen.
+  <li><b>Die oberste Ablagekarte nehmen.</b> Die musst du gegen eine eigene Karte tauschen –
+      oder gegen mehrere gleiche.
       Kartenkräfte gibt es dabei nicht.</li>
   <li><b>Cabo rufen.</b></li>
 </ul>
 
 <h3>Mehrfach-Ablage</h3>
-<p>Statt nur einer Karte darfst du beim Ziehen auch <b>mehrere eigene Karten gleichen Wertes</b>
-gemeinsam abwerfen. Du sagst es an, deckst sie auf – und spielst danach mit weniger Karten
-weiter: Die gezogene Karte kommt auf den vordersten frei gewordenen Platz, die anderen bleiben
-leer. Stimmt der Wert nicht überein, kommen die Karten verdeckt zurück, die gezogene geht auf die
+<p>Statt nur einer Karte darfst du auch <b>mehrere eigene Karten gleichen Wertes</b> gemeinsam
+abwerfen – egal, ob du vom Stapel gezogen oder die oberste Ablagekarte genommen hast. Du sagst es an, deckst sie auf – und spielst danach mit weniger Karten
+weiter: Die neue Karte kommt auf den vordersten frei gewordenen Platz, die anderen bleiben
+leer. Stimmt der Wert nicht überein, kommen die Karten verdeckt zurück, die neue geht auf die
 Ablage und der Zug ist verloren.</p>
 <p>Beim Auswählen bleibt noch alles verdeckt. Erst mit der Ansage werden die Karten aufgedeckt –
 und zwar für <b>alle</b>, auch wenn du danebenliegst.</p>

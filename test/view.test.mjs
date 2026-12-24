@@ -112,7 +112,10 @@ function secretHands(state, audience) {
     }
     // Misslungene Ansage: die Karten bleiben liegen, gesehen hat sie jeder.
     if (e.type === 'multiClaim' && !e.hit) for (const id of e.cards) allowed.add(id);
-    if (e.type === 'multiResolve' && e.hit) for (const d of e.dropped) allowed.delete(d.card);
+    if (e.type === 'multiResolve' && e.hit) {
+      for (const d of e.dropped) allowed.delete(d.card);
+      if (e.from === 'discard') allowed.add(e.drawn); // offen hineingelegt
+    }
   }
 
   for (const p of state.players) {

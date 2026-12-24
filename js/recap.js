@@ -23,7 +23,7 @@
  */
 
 import { POWER_NAME } from './deck.js';
-import { ANCHOR, scenesFor } from './scenes.js';
+import { ANCHOR, scenesFor, lookScenes } from './scenes.js';
 
 /** Einstellung „Rückblick vor dem Zug“. */
 export const RECAP = { ALL: 'all', LAST: 'last', OFF: 'off' };
@@ -40,7 +40,8 @@ const PACE = {
   intro: 500, // Tisch zeigen, bevor sich etwas bewegt
   between: 260, // Pause zwischen zwei Bewegungen desselben Schritts
   read: 1250, // stehen lassen, bis man den Satz gelesen hat
-  look: 1700, // Ansehen hat keine Bewegung und braucht deshalb länger
+  look: 1700, // braucht länger als ein Abwurf: mehrere Plätze oder Karten
+  after: 900, // Karte liegt wieder, Markierung noch einen Moment zeigen
 };
 
 /**
@@ -49,7 +50,8 @@ const PACE = {
  * @typedef {object} Beat
  * @property {object} board  der Tisch *nach* der Bewegung
  * @property {object[]} scenes  Flugbahnen wie aus scenes.js
- * @property {{owner:number, slot:number, kind:string}[]} marks
+ * @property {{owner:number, slot:number, kind:string, away?:boolean}[]} marks
+ *   `away`: die Karte ist gerade hochgenommen, ihr Platz leer
  * @property {number} ms  Dauer samt Lesepause
  *
  * @typedef {object} Step
@@ -138,6 +140,14 @@ function buildSteps(entries, start, state, viewer) {
     lead = [];
   };
 
+  /** Hochnehmen und ansehen, dann liegt die Karte wieder an ihrem Platz. */
+  const look = (entry) => {
+    const mark = { owner: entry.owner, slot: entry.slot, kind: MARK.LOOK };
+    const [scene] = lookScenes(entry);
+    lead.push({ board, scenes: [scene], marks: [{ ...mark, away: true }], ms: scene.duration });
+    return beat(entry, {}, { marks: [mark], hold: PACE.after });
+  };
+
   // Der erste Schritt beginnt mit dem Tisch, wie man ihn verlassen hat.
   lead.push({ board, scenes: [], marks: [], ms: PACE.intro });
 
@@ -202,7 +212,7 @@ function buildSteps(entries, start, state, viewer) {
         push(
           e,
           `sieht sich die eigene Karte auf Platz ${e.slot + 1} an.`,
-          beat(e, {}, { marks: [{ owner: e.owner, slot: e.slot, kind: MARK.LOOK }], hold: PACE.look }),
+          look(e),
         );
         break;
 
@@ -213,7 +223,7 @@ function buildSteps(entries, start, state, viewer) {
           mine
             ? `sieht sich deine Karte auf Platz ${e.slot + 1} an.`
             : `sieht sich Platz ${e.slot + 1} von ${name(e.owner)} an.`,
-          beat(e, {}, { marks: [{ owner: e.owner, slot: e.slot, kind: MARK.LOOK }], hold: PACE.look }),
+          look(e),
           mine,
         );
         break;
@@ -254,7 +264,9 @@ function buildSteps(entries, start, state, viewer) {
         if (!e.hit) {
           push(
             e,
-            `muss die gezogene ${value(e.drawn)} abwerfen, der Zug ist verloren.`,
+            e.from === 'discard'
+              ? `legt die ${value(e.drawn)} zurück auf die Ablage, der Zug ist verloren.`
+              : `muss die gezogene ${value(e.drawn)} abwerfen, der Zug ist verloren.`,
             beat(e, { pile: onto(board.pile, e.drawn), drawn: null }),
           );
           break;
@@ -267,7 +279,9 @@ function buildSteps(entries, start, state, viewer) {
         );
         push(
           e,
-          `legt ${e.dropped.length} Karten ab, die gezogene kommt auf Platz ${e.targetSlot + 1}.`,
+          `legt ${e.dropped.length} Karten ab, die ${
+            e.from === 'discard' ? `${value(e.drawn)} aus der Ablage` : 'gezogene'
+          } kommt auf Platz ${e.targetSlot + 1}.`,
           beat(
             e,
             { hands, pile: onto(board.pile, ...e.dropped.map((d) => d.card)), drawn: null },

@@ -174,7 +174,6 @@ test('Karte aus der Ablage muss getauscht werden', () => {
   game.takeDiscard();
   assert.equal(game.state.drawnFrom, 'discard');
   assert.throws(() => game.discardDrawn(), GameError);
-  assert.throws(() => game.startMultiDiscard(), GameError, 'auch keine Mehrfach-Ablage');
 });
 
 test('Peek zeigt eine eigene Karte, Spy eine fremde', () => {
@@ -315,6 +314,46 @@ test('Mehrfach-Ablage: falsche Ansage kostet den Zug', () => {
   assert.equal(game.state.discard[game.state.discard.length - 1], 'v0-0', 'die gezogene Karte ist weg');
 });
 
+test('Mehrfach-Ablage geht auch mit der obersten Karte der Ablage', () => {
+  const start = () => {
+    const game = newGame(['Anna', 'Bea']);
+    completeInitialPeeks(game);
+    setHands(game, [
+      ['v9-0', 'v5-0', 'v5-1', 'v8-0'],
+      ['v1-0', 'v2-0', 'v3-0', 'v4-0'],
+    ]);
+    game.state.discard = ['v13-0', 'v0-0'];
+    game.takeDiscard();
+    game.startMultiDiscard();
+    return game;
+  };
+
+  const hit = start();
+  hit.selectCard(0, 2);
+  hit.selectCard(0, 1);
+  hit.confirmMultiDiscard();
+  assert.match(hit.state.reveal.note, /Karte aus der Ablage kommt auf Platz 2/);
+  hit.ackReveal();
+  assert.deepEqual(hit.state.players[0].hand, ['v9-0', 'v0-0', null, 'v8-0']);
+  assert.deepEqual(hit.state.discard, ['v13-0', 'v5-0', 'v5-1']);
+  assert.ok(hit.state.publicCards.includes('v0-0'), 'die offen genommene Karte kennt jeder');
+
+  const miss = start();
+  miss.selectCard(0, 0);
+  miss.selectCard(0, 1);
+  miss.confirmMultiDiscard();
+  miss.ackReveal();
+  assert.deepEqual(miss.state.players[0].hand, ['v9-0', 'v5-0', 'v5-1', 'v8-0']);
+  assert.deepEqual(miss.state.discard, ['v13-0', 'v0-0'], 'sie liegt wieder oben auf der Ablage');
+  assert.equal(miss.state.phase, PHASE.HANDOFF, 'der Zug ist verloren');
+
+  const back = start();
+  back.cancelMultiDiscard();
+  assert.throws(() => back.discardDrawn(), GameError, 'nach dem Abbrechen bleibt der Tausch Pflicht');
+  back.swapDrawnWith(0);
+  assert.equal(back.state.players[0].hand[0], 'v0-0');
+});
+
 test('Mehrfach-Ablage: Auswahl lässt sich abwählen und abbrechen', () => {
   const game = newGame(['Anna', 'Bea']);
   completeInitialPeeks(game);
@@ -333,6 +372,11 @@ test('abgeschaltete Mehrfach-Ablage lässt sich nicht starten', () => {
   completeInitialPeeks(game);
   game.drawFromDeck();
   assert.throws(() => game.startMultiDiscard(), GameError);
+
+  const other = newGame(['Anna', 'Bea'], { multiDiscard: false });
+  completeInitialPeeks(other);
+  other.takeDiscard();
+  assert.throws(() => other.startMultiDiscard(), GameError);
 });
 
 // ------------------------------------------------------------- Cabo & Punkte

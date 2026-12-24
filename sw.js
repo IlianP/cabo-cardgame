@@ -6,7 +6,7 @@
  * Hintergrund nach einer neueren Fassung schauen.
  */
 
-const VERSION = 'cabo-v11';
+const VERSION = 'cabo-v12';
 const ASSETS = [
   './',
   'index.html',

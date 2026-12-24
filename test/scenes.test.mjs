@@ -64,14 +64,15 @@ function completeInitialPeeks(game) {
  * Offen liegt: die Ablage. Verdeckt liegen: Nachziehstapel und jede Hand
  * (bis auf die Karten einer richtigen Mehrfach-Ansage).
  * Der Ablagebereich hängt daran, woher die Karte kam – und abwerfen darf
- * man nur eine frisch gezogene, eine aus der Ablage muss getauscht werden.
+ * man nur eine frisch gezogene, eine aus der Ablage muss getauscht werden,
+ * gegen eine Karte oder gegen mehrere gleiche.
  */
 function publicSource(anchor, entry) {
   switch (anchor.kind) {
     case ANCHOR.DISCARD:
       return true;
     case ANCHOR.DRAWN:
-      return entry.type === 'swapDrawn' && entry.from === 'discard';
+      return ['swapDrawn', 'multiResolve'].includes(entry.type) && entry.from === 'discard';
     case ANCHOR.HAND:
       // Einzige Ausnahme: Nach einer richtigen Ansage liegen genau die
       // angesagten Karten offen vor allen.

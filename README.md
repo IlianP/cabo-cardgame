@@ -98,14 +98,15 @@ liegen je zweimal im Deck, alle Werte von 1 bis 12 je viermal. Die 0 ist die bes
 
 - vom verdeckten Stapel ziehen – dann tauschen, mehrfach ablegen, oder abwerfen und die
   Kartenkraft nutzen,
-- die oberste Ablagekarte nehmen und gegen eine eigene tauschen (keine Kartenkraft),
+- die oberste Ablagekarte nehmen und gegen eine eigene oder mehrere gleiche tauschen (keine
+  Kartenkraft),
 - **Cabo** rufen.
 
-**Mehrfach-Ablage.** Statt einer einzelnen Karte darf man beim Ziehen auch mehrere eigene
-Karten *gleichen Wertes* gemeinsam abwerfen: ansagen, aufdecken, und danach mit weniger
-Karten weiterspielen – die gezogene Karte kommt auf den vordersten frei gewordenen Platz.
+**Mehrfach-Ablage.** Statt einer einzelnen Karte darf man auch mehrere eigene Karten
+*gleichen Wertes* gemeinsam abwerfen, ob mit einer gezogenen oder der obersten Ablagekarte: ansagen, aufdecken, und danach mit weniger
+Karten weiterspielen – die neue Karte kommt auf den vordersten frei gewordenen Platz.
 Stimmen die Werte nicht überein, haben trotzdem alle die Karten gesehen; sie kommen verdeckt
-zurück, die gezogene geht auf die Ablage und der Zug ist verloren.
+zurück, die neue geht auf die Ablage und der Zug ist verloren.
 
 **Kartenkräfte** (nur beim Abwerfen einer frisch gezogenen Karte):
 
@@ -274,7 +275,7 @@ früher verraten als das Spiel selbst.
 npm test
 ```
 
-149 Tests decken Deckaufbau, Kartenkräfte, Mehrfach-Ablage mit richtiger und falscher Ansage,
+152 Tests decken Deckaufbau, Kartenkräfte, Mehrfach-Ablage mit richtiger und falscher Ansage,
 Nachmischen bei leerem Stapel, die Abrechnung inklusive Strafpunkten und Gleichstand,
 Shoot the Moon, Punktlandung, Startspielerwechsel, Spielende und das Speichern ab –
 dazu den Ereignis-Verlauf, den Debug-Bericht, die Sichten-Filterung und den
