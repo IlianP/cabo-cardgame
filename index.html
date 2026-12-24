@@ -98,7 +98,10 @@
       </button>
       <div class="drawn-area" id="drawn-area"></div>
       <button class="pile" id="pile-discard" type="button">
-        <span class="pile-card" id="discard-card"></span>
+        <span class="pile-stack">
+          <span class="pile-card pile-under" id="discard-under" aria-hidden="true"></span>
+          <span class="pile-card" id="discard-card"></span>
+        </span>
         <span class="pile-label">Ablage</span>
       </button>
     </div>
@@ -107,6 +110,7 @@
   </main>
 
   <footer id="actions">
+    <p id="recap-head" class="recap-head hidden"></p>
     <p id="prompt" class="prompt"></p>
     <div id="buttons" class="buttons"></div>
   </footer>

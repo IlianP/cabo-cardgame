@@ -61,7 +61,8 @@ function completeInitialPeeks(game) {
  * und Felder wie `drawnFrom` wieder geleert. Ein Maßstab, der dort
  * nachschaut, prüfte also den falschen Augenblick.
  *
- * Offen liegt: die Ablage. Verdeckt liegen: Nachziehstapel und jede Hand.
+ * Offen liegt: die Ablage. Verdeckt liegen: Nachziehstapel und jede Hand
+ * (bis auf die Karten einer richtigen Mehrfach-Ansage).
  * Der Ablagebereich hängt daran, woher die Karte kam – und abwerfen darf
  * man nur eine frisch gezogene, eine aus der Ablage muss getauscht werden.
  */
@@ -71,8 +72,16 @@ function publicSource(anchor, entry) {
       return true;
     case ANCHOR.DRAWN:
       return entry.type === 'swapDrawn' && entry.from === 'discard';
-    case ANCHOR.DECK:
     case ANCHOR.HAND:
+      // Einzige Ausnahme: Nach einer richtigen Ansage liegen genau die
+      // angesagten Karten offen vor allen.
+      return (
+        entry.type === 'multiResolve' &&
+        entry.hit &&
+        anchor.owner === entry.actor &&
+        entry.dropped.some((d) => d.slot === anchor.slot)
+      );
+    case ANCHOR.DECK:
       return false;
     default:
       return false;

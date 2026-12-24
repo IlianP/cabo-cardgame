@@ -72,9 +72,8 @@ export function latestSeq(state) {
 /**
  * Übersetzt einen Verlaufseintrag in null bis mehrere Flugbahnen.
  *
- * Stufe 1 kennt die drei häufigsten Wege: ziehen, abwerfen, tauschen.
- * Alles andere liefert bewusst eine leere Liste – eine fehlende Animation
- * ist harmlos, eine falsche nicht.
+ * Was hier nicht aufgeführt ist, liefert bewusst eine leere Liste – eine
+ * fehlende Animation ist harmlos, eine falsche nicht.
  */
 export function scenesFor(entry) {
   if (!entry) return [];
@@ -85,6 +84,10 @@ export function scenesFor(entry) {
       return discardScenes(entry);
     case 'swapDrawn':
       return swapScenes(entry);
+    case 'powerSwap':
+      return powerSwapScenes(entry);
+    case 'multiResolve':
+      return multiScenes(entry);
     default:
       return [];
   }
@@ -169,6 +172,78 @@ function swapScenes(entry) {
       faceUp: entry.from === 'discard',
       lift: 1.15,
       delay: TIMING.settle,
+    }),
+  ];
+}
+
+/**
+ * Swap: zwei Karten wechseln blind den Besitzer.
+ *
+ * Beide bleiben die ganze Zeit verdeckt – auch für die zwei, denen sie
+ * gehören. Leicht versetzt, damit man beiden Wegen folgen kann.
+ */
+function powerSwapScenes(entry) {
+  const hand = ({ owner, slot }) => ({ kind: ANCHOR.HAND, owner, slot });
+  return [
+    scene({
+      key: `${entry.n}-give`,
+      from: hand(entry.own),
+      to: hand(entry.target),
+      card: entry.own.card,
+      faceUp: false,
+      lift: 1.3,
+    }),
+    scene({
+      key: `${entry.n}-take`,
+      from: hand(entry.target),
+      to: hand(entry.own),
+      card: entry.target.card,
+      faceUp: false,
+      lift: 0.7,
+      delay: TIMING.settle,
+    }),
+  ];
+}
+
+/**
+ * Mehrfach-Ablage auflösen.
+ *
+ * Bei richtiger Ansage lagen die Karten gerade offen vor allen – sie
+ * fliegen deshalb offen, als einzige aus einer Hand. Bei falscher bleiben
+ * sie liegen, und nur die gezogene Karte geht verdeckt auf die Ablage.
+ */
+function multiScenes(entry) {
+  const drawn = { kind: ANCHOR.DRAWN, fallback: { kind: ANCHOR.DRAWN_SLOT } };
+  if (!entry.hit) {
+    return [
+      scene({
+        key: `${entry.n}-miss`,
+        from: drawn,
+        to: { kind: ANCHOR.DISCARD },
+        card: entry.drawn,
+        faceUp: false,
+      }),
+    ];
+  }
+  return [
+    ...entry.dropped.map(({ slot, card }, i) =>
+      scene({
+        key: `${entry.n}-drop-${slot}`,
+        from: { kind: ANCHOR.HAND, owner: entry.actor, slot },
+        to: { kind: ANCHOR.DISCARD },
+        card,
+        faceUp: true,
+        delay: i * TIMING.settle,
+      }),
+    ),
+    scene({
+      key: `${entry.n}-in`,
+      from: drawn,
+      to: { kind: ANCHOR.HAND, owner: entry.actor, slot: entry.targetSlot },
+      card: entry.drawn,
+      faceUp: false,
+      lift: 1.15,
+      delay: entry.dropped.length * TIMING.settle,
     }),
   ];
 }
