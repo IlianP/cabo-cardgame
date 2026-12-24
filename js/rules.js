@@ -42,7 +42,7 @@ export const RULE_GROUPS = [
         key: 'multiDiscard',
         label: 'Mehrfach-Ablage',
         type: 'toggle',
-        hint: 'Beim Ziehen darfst du mehrere eigene Karten gleichen Wertes gemeinsam abwerfen und spielst dann mit weniger Karten weiter. Liegst du falsch, ist der Zug verloren.',
+        hint: 'Für eine gezogene oder aus der Ablage genommene Karte darfst du mehrere eigene Karten gleichen Wertes gemeinsam abwerfen und spielst dann mit weniger Karten weiter. Liegst du falsch, ist der Zug verloren.',
       },
       {
         key: 'shootTheMoon',

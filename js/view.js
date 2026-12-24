@@ -352,7 +352,9 @@ function publicText(e, h) {
     }
     case 'multiResolve':
       return e.hit
-        ? `${who} legt ${e.dropped.length} Karten ab; die gezogene Karte kommt auf Platz ${
+        ? `${who} legt ${e.dropped.length} Karten ab; die ${
+            e.from === 'discard' ? 'Karte aus der Ablage' : 'gezogene Karte'
+          } kommt auf Platz ${
             e.targetSlot + 1
           }.`
         : `${who} sagt daneben, die ${show(e.drawn)} kommt auf die Ablage – Zug verloren.`;

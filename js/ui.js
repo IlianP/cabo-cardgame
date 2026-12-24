@@ -197,6 +197,9 @@ function seatMarkup(s, player, isViewer) {
       const mark = marks.find((m) => m.owner === player.id && m.slot === slot);
       if (mark) {
         classes.push('card--mark', `card--mark-${mark.kind}`);
+        // Die Karte ist gerade beim Ansehen – ihr Platz bleibt so lange leer.
+        // Ohne Animationen fliegt nichts, dann bleibt sie liegen.
+        if (mark.away && flight.isEnabled()) classes.push('card--away');
         if (isViewer) classes.push('card--mark-mine');
       }
       if (isSelectable(s, player.id, slot)) classes.push('card--target');
@@ -292,6 +295,7 @@ function renderCenter() {
   const s = game.state;
   const { pile, deckLeft, drawn } = tableau();
   el.table.classList.toggle('is-recap', Boolean(recap));
+  el.table.classList.toggle('is-look', tableau().marks.some((m) => m.kind === MARK.LOOK));
   el.deckCount.textContent = deckLeft;
 
   paintPileCard(el.discardCard, game.card(pile.at(-1)), 'pile-card');
@@ -399,7 +403,12 @@ function describe() {
       };
     case PHASE.DRAWN: {
       if (s.drawnFrom !== 'deck') {
-        return { prompt: 'Tippe auf die Karte, die du dafür abgibst.', buttons: [] };
+        return {
+          prompt: 'Tippe auf die Karte, die du dafür abgibst.',
+          buttons: allowed.includes('startMultiDiscard')
+            ? [{ label: 'Mehrere gleiche ablegen', run: () => game.startMultiDiscard() }]
+            : [],
+        };
       }
       const buttons = [];
       if (allowed.includes('startMultiDiscard')) {
@@ -417,7 +426,9 @@ function describe() {
         prompt:
           n < 2
             ? 'Wähle mindestens zwei eigene Karten, von denen du glaubst, dass sie denselben Wert haben. Aufgedeckt wird erst bei der Ansage – dann für alle.'
-            : `<b>${n} Karten</b> gewählt. Sind sie gleich, kommt die gezogene Karte auf <b>Platz ${
+            : `<b>${n} Karten</b> gewählt. Sind sie gleich, kommt die ${
+                s.drawnFrom === 'discard' ? 'Karte aus der Ablage' : 'gezogene Karte'
+              } auf <b>Platz ${
                 landingSlot(s.multi.slots) + 1
               }</b>. Wenn nicht, ist der Zug verloren.`,
         buttons: [

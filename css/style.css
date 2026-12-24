@@ -512,6 +512,29 @@ input.pin-input { flex: 0 0 96px; text-align: center; letter-spacing: .3em; }
   box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
 }
 .card--mark-look::before { content: "👁"; }
+/* Gerade hochgenommen: der Platz bleibt als Umriss mit Nummer stehen. */
+.card--away {
+  background: rgba(0, 0, 0, .28);
+  border: 1px dashed var(--gold);
+  box-shadow: none;
+}
+.card--away::before { content: none; }
+.card--away .card-slot {
+  position: static;
+  font-size: calc(var(--card-w) * .42); opacity: 1; color: var(--gold);
+}
+/* Alles andere tritt zurück, solange eine Karte angesehen wird. */
+.seat-hand .card { transition: opacity .25s ease; }
+.is-look .seat-hand .card:not(.card--mark) { opacity: .4; }
+.flight-eye {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: calc(var(--card-w) * .56); height: calc(var(--card-w) * .56);
+  border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--gold); color: #2c2205;
+  font-size: calc(var(--card-w) * .32); line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+}
 .card--mark-swap::before { content: "⇄"; }
 .card--mark-mine::before { background: #ff8a5c; }
 

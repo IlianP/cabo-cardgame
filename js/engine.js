@@ -459,12 +459,14 @@ export class CaboGame {
    * Mehrere eigene Karten gleichen Wertes gemeinsam abwerfen. Man sagt an,
    * deckt auf – und spielt bei richtiger Ansage mit weniger Karten weiter.
    * Bei falscher Ansage ist der Zug verloren.
+   *
+   * Geht mit einer frisch gezogenen Karte und mit der obersten aus der
+   * Ablage; die wandert bei falscher Ansage dorthin zurück.
    */
   startMultiDiscard() {
     const s = this.state;
     if (s.phase !== PHASE.DRAWN) fail('Das geht gerade nicht.');
     if (!s.rules.multiDiscard) fail('Die Mehrfach-Ablage ist ausgeschaltet.');
-    if (s.drawnFrom !== 'deck') fail('Das geht nur mit einer frisch gezogenen Karte.');
     s.multi = { slots: [] };
     s.phase = PHASE.MULTI;
     this.log(`${this.currentPlayer.name} beginnt eine Mehrfach-Ablage.`, {
@@ -540,15 +542,20 @@ export class CaboGame {
     );
 
     const landing = landingSlot(slots);
+    const open = s.drawnFrom === 'discard';
     // Angesagt wird immer offen – auch die misslungene Ansage.
     this._reveal({
       cards: slots.map((slot) => ({ owner: s.current, slot, cardId: hand[slot] })),
       title: hit ? 'Passt!' : 'Nicht gleich',
       note: hit
-        ? `${slots.length}× die ${values[0]} – diese Karten sind weg. Die gezogene Karte kommt auf Platz ${
+        ? `${slots.length}× die ${values[0]} – diese Karten sind weg. Die ${
+            open ? 'Karte aus der Ablage' : 'gezogene Karte'
+          } kommt auf Platz ${
             landing + 1
           }, ${emptySlotsText(slots.filter((slot) => slot !== landing))}.`
-        : 'Die Werte sind nicht alle gleich. Die Karten kommen verdeckt zurück an ihren Platz, die gezogene auf die Ablage – der Zug ist verloren.',
+        : `Die Werte sind nicht alle gleich. Die Karten kommen verdeckt zurück an ihren Platz, die ${
+            open ? 'genommene wieder' : 'gezogene'
+          } auf die Ablage – der Zug ist verloren.`,
       isPublic: true,
       next: 'multiResolve',
     });
@@ -572,6 +579,8 @@ export class CaboGame {
       const target = landingSlot(slots);
       player.hand[target] = s.drawn;
       s.knowledge[s.current][target] = s.drawn;
+      // Aus der Ablage genommen heißt: der ganze Tisch hat sie gesehen.
+      if (s.drawnFrom === 'discard') this._markPublic(s.drawn);
       this.log(
         `${player.name} legt ${sorted.length} gleiche Karten ab (Plätze ${sorted
           .map((x) => x + 1)
@@ -580,6 +589,7 @@ export class CaboGame {
           type: 'multiResolve',
           actor: s.current,
           hit: true,
+          from: s.drawnFrom,
           dropped,
           targetSlot: target,
           drawn: s.drawn,
@@ -594,6 +604,7 @@ export class CaboGame {
         type: 'multiResolve',
         actor: s.current,
         hit: false,
+        from: s.drawnFrom,
         slots: slots.slice(),
         drawn: s.drawn,
         hand: player.hand.slice(),
@@ -975,10 +986,8 @@ switch (s.phase) {
   case PHASE.DRAWN:
     if (mine) {
       can.push('selectCard');
-      if (s.drawnFrom === 'deck') {
-        can.push('discardDrawn');
-        if (s.rules.multiDiscard) can.push('startMultiDiscard');
-      }
+      if (s.drawnFrom === 'deck') can.push('discardDrawn');
+      if (s.rules.multiDiscard) can.push('startMultiDiscard');
     }
     break;
   case PHASE.MULTI:

@@ -17,6 +17,7 @@ import { ANCHOR } from './scenes.js';
 export function keyOf(anchor) {
   if (!anchor) return '';
   if (anchor.kind === ANCHOR.HAND) return `hand:${anchor.owner}:${anchor.slot}`;
+  if (anchor.kind === ANCHOR.SEAT) return `seat:${anchor.owner}`;
   return anchor.kind;
 }
 
@@ -55,6 +56,40 @@ export function centeredCard(box, size) {
     width: size.width,
     height: size.height,
   };
+}
+
+/**
+ * Wohin eine Karte gehoben wird, während jemand sie ansieht.
+ *
+ * Eine fremde Karte wandert zu dem, der schaut, und bleibt an der Kante
+ * seiner Reihe stehen, die ihr am nächsten ist. Die eigene hebt er nur an,
+ * zur Tischmitte hin, damit sie nicht über den Bildschirmrand gerät.
+ *
+ * @param {object} card Rechteck der Karte an ihrem Platz
+ * @param {object} seat Rechteck der Reihe dessen, der schaut
+ * @param {{width:number, height:number}} screen
+ * @param {boolean} own sieht er eine eigene Karte an
+ */
+export function lookSpot(card, seat, screen, own) {
+  const mid = { x: card.left + card.width / 2, y: card.top + card.height / 2 };
+  let x = mid.x;
+  let y = mid.y;
+  if (own) {
+    y += (mid.y < screen.height / 2 ? 1 : -1) * card.height * 0.95;
+  } else {
+    x = clamp(mid.x, seat.left + card.width / 2, seat.left + seat.width - card.width / 2);
+    y = clamp(mid.y, seat.top, seat.top + seat.height);
+  }
+  // Etwas Rand: Die Karte ist beim Ansehen größer als an ihrem Platz.
+  const pad = { x: card.width * 0.7, y: card.height * 0.7 };
+  return {
+    x: clamp(x, pad.x, screen.width - pad.x),
+    y: clamp(y, pad.y, screen.height - pad.y),
+  };
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
 }
 
 function usable(rect) {

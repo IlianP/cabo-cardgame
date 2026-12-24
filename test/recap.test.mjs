@@ -20,6 +20,7 @@ import { CaboGame, PHASE, legalActions, canSelectCard } from '../js/engine.js';
 import { mulberry32 } from '../js/deck.js';
 import { recapFor, RECAP, MARK } from '../js/recap.js';
 import { ANCHOR } from '../js/scenes.js';
+import { lookSpot } from '../js/anchors.js';
 
 // ------------------------------------------------------------- Hilfsmittel
 
@@ -111,6 +112,48 @@ test('Spy auf die eigene Karte: wer und welcher Platz, aber nicht der Wert', () 
   assert.equal(step.concernsYou, true);
   assert.deepEqual(step.beats.at(-1).marks, [{ owner: victim, slot: 2, kind: MARK.LOOK }]);
   assert.ok(!JSON.stringify(step).includes(spied));
+});
+
+test('angesehene Karte wandert verdeckt zum Schauenden, ihr Platz ist so lange leer', () => {
+  for (const value of [7, 9]) {
+    const game = newGame(['Anna', 'Bea']);
+    untilTurn(game);
+    const actor = game.state.current;
+    const owner = value === 7 ? actor : 1 - actor;
+    stack(game, value);
+    game.drawFromDeck();
+    game.discardDrawn();
+    game.selectCard(owner, 1);
+    untilTurn(game);
+
+    const [away, back] = recap(game).at(-1).beats;
+    assert.deepEqual(away.marks, [{ owner, slot: 1, kind: MARK.LOOK, away: true }]);
+    assert.deepEqual(back.marks, [{ owner, slot: 1, kind: MARK.LOOK }]);
+    assert.equal(away.scenes.length, 1);
+    const [scene] = away.scenes;
+    assert.deepEqual(scene.from, { kind: ANCHOR.HAND, owner, slot: 1 });
+    assert.deepEqual(scene.to, { kind: ANCHOR.SEAT, owner: actor });
+    assert.equal(scene.faceUp, false);
+    assert.equal(scene.card, null, 'die Karte wird nicht einmal genannt');
+    assert.equal(away.ms, scene.duration, 'erst zurücklegen, dann weiter');
+    assert.equal(scene.look.own, owner === actor);
+  }
+});
+
+test('beim Ansehen bleibt die Karte auf dem Bildschirm', () => {
+  const screen = { width: 800, height: 600 };
+  const card = { left: 700, top: 480, width: 90, height: 130 };
+  const seat = { left: 100, top: 0, width: 300, height: 150 };
+  // Fremde Karte: an die nächste Kante der Reihe dessen, der schaut.
+  assert.deepEqual(lookSpot(card, seat, screen, false), { x: 355, y: 150 });
+  // Eigene Karte: von oben nach unten angehoben, von unten nach oben.
+  const top = { ...card, left: 100, top: 10 };
+  assert.ok(lookSpot(top, seat, screen, true).y > top.top + top.height / 2);
+  assert.ok(lookSpot(card, seat, screen, true).y < card.top + card.height / 2);
+  for (const [c, own] of [[card, false], [top, true], [card, true]]) {
+    const spot = lookSpot(c, seat, screen, own);
+    assert.ok(spot.x >= 63 && spot.x <= 737 && spot.y >= 91 && spot.y <= 509);
+  }
 });
 
 test('Swap lässt beide Karten verdeckt kreuzen und markiert beide Plätze', () => {
@@ -258,7 +301,7 @@ function forManyGames(check) {
       (game, seen) => {
         turns += 1;
         for (const e of game.state.log) {
-          kinds.add(e.type === 'multiResolve' ? `multi:${e.hit}` : e.type);
+          kinds.add(e.type === 'multiResolve' ? `multi:${e.hit}:${e.from}` : e.type);
         }
         check(game, seen);
       },
@@ -267,7 +310,7 @@ function forManyGames(check) {
   }
   assert.ok(turns > 1000, `zu wenige Züge geprüft: ${turns}`);
   // Ohne diese Fälle wäre der Durchlauf zwar grün, aber wertlos.
-  for (const kind of ['powerSpy', 'powerPeek', 'powerSwap', 'multi:true', 'multi:false', 'cabo', 'reshuffle']) {
+  for (const kind of ['powerSpy', 'powerPeek', 'powerSwap', 'multi:true:deck', 'multi:false:deck', 'multi:true:discard', 'multi:false:discard', 'cabo', 'reshuffle']) {
     assert.ok(kinds.has(kind), `${kind} kam nie vor`);
   }
 }

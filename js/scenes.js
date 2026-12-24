@@ -42,6 +42,8 @@ export const ANCHOR = {
   DRAWN: 'drawn',
   DRAWN_SLOT: 'drawnSlot',
   HAND: 'hand',
+  /** Die ganze Reihe eines Spielers – Ziel beim Ansehen einer Karte. */
+  SEAT: 'seat',
   EDGE: 'edge',
 };
 
@@ -49,6 +51,9 @@ export const ANCHOR = {
 export const TIMING = {
   travel: 320,
   settle: 90,
+  // Ansehen: hochnehmen, betrachten, zurücklegen.
+  lift: 480,
+  look: 950,
 };
 
 /**
@@ -211,8 +216,10 @@ function powerSwapScenes(entry) {
  * Bei richtiger Ansage lagen die Karten gerade offen vor allen – sie
  * fliegen deshalb offen, als einzige aus einer Hand. Bei falscher bleiben
  * sie liegen, und nur die gezogene Karte geht verdeckt auf die Ablage.
+ * Eine Karte, die aus der Ablage kam, lag offen und fliegt auch so.
  */
 function multiScenes(entry) {
+  const wasOpen = entry.from === 'discard';
   const drawn = { kind: ANCHOR.DRAWN, fallback: { kind: ANCHOR.DRAWN_SLOT } };
   if (!entry.hit) {
     return [
@@ -221,7 +228,7 @@ function multiScenes(entry) {
         from: drawn,
         to: { kind: ANCHOR.DISCARD },
         card: entry.drawn,
-        faceUp: false,
+        faceUp: wasOpen,
       }),
     ];
   }
@@ -241,10 +248,34 @@ function multiScenes(entry) {
       from: drawn,
       to: { kind: ANCHOR.HAND, owner: entry.actor, slot: entry.targetSlot },
       card: entry.drawn,
-      faceUp: false,
+      faceUp: wasOpen,
       lift: 1.15,
       delay: entry.dropped.length * TIMING.settle,
     }),
+  ];
+}
+
+/**
+ * Peek und Spy im Rückblick: Die Karte wird verdeckt hochgenommen, wandert
+ * zu dem, der sie ansieht, und kommt an ihren Platz zurück.
+ *
+ * Steht nicht in `scenesFor`: Im laufenden Zug liegt dabei der Aufdeck-
+ * Bildschirm über dem Tisch. Die Karte wird gar nicht erst genannt – hier
+ * ist nur zu zeigen, *welche* es war, nie, was darauf steht.
+ */
+export function lookScenes(entry) {
+  return [
+    {
+      ...scene({
+        key: `${entry.n}-look`,
+        from: { kind: ANCHOR.HAND, owner: entry.owner, slot: entry.slot },
+        to: { kind: ANCHOR.SEAT, owner: entry.actor },
+        card: null,
+        faceUp: false,
+        duration: TIMING.lift * 2 + TIMING.look,
+      }),
+      look: { own: entry.owner === entry.actor, share: TIMING.lift / (TIMING.lift * 2 + TIMING.look) },
+    },
   ];
 }
 

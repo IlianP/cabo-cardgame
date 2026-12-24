@@ -24,7 +24,7 @@
  */
 
 import { ANCHOR } from './scenes.js';
-import { keyOf, resolveAnchor, centeredCard } from './anchors.js';
+import { keyOf, resolveAnchor, centeredCard, lookSpot } from './anchors.js';
 import { seatAngles, withOverrides, edgePoint } from './seating.js';
 
 /**
@@ -220,6 +220,8 @@ function findByKey(key) {
       return document.querySelector('#drawn-area .card');
     case ANCHOR.HAND:
       return document.querySelector(`[data-owner="${owner}"][data-slot="${slot}"]`);
+    case ANCHOR.SEAT:
+      return document.querySelector(`[data-owner="${owner}"]`)?.closest('.seat') ?? null;
     default:
       return null;
   }
@@ -300,7 +302,9 @@ function play(scene) {
   const card = ghostFor(scene);
   if (!card) return;
 
-  const targetKey = keyOf(scene.to);
+  // Beim Ansehen kommt die Karte an ihren Platz zurück; dass der so lange
+  // leer ist, zeichnet die Oberfläche selbst. Zu verstecken gibt es nichts.
+  const targetKey = scene.look ? '' : keyOf(scene.to);
   mask(targetKey);
 
   const wrap = document.createElement('div');
@@ -317,13 +321,24 @@ function play(scene) {
 
   host.append(shadow, wrap);
 
-  const path = geometry(from, to, scene.lift ?? 1);
+  let frames;
+  if (scene.look) {
+    const eye = document.createElement('span');
+    eye.className = 'flight-eye';
+    eye.textContent = '👁';
+    wrap.append(eye);
+    const screen = { width: window.innerWidth, height: window.innerHeight };
+    frames = lookFrames(from, lookSpot(from, to, screen, scene.look.own), scene.look.share);
+  } else {
+    const path = geometry(from, to, scene.lift ?? 1);
+    frames = { card: cardFrames(path), shadow: shadowFrames(path) };
+  }
   const duration = Math.max(80, (scene.duration ?? 320) / speed);
   const delay = Math.max(0, (scene.delay ?? 0) / speed);
   const options = { duration, delay, easing: 'linear', fill: 'both' };
 
-  const cardAnim = wrap.animate(cardFrames(path), options);
-  const shadowAnim = shadow.animate(shadowFrames(path), options);
+  const cardAnim = wrap.animate(frames.card, options);
+  const shadowAnim = shadow.animate(frames.shadow, options);
 
   running.add(cardAnim);
   running.add(shadowAnim);
@@ -428,4 +443,38 @@ function shadowFrames(p) {
       opacity: 0.55,
     },
   ];
+}
+
+/**
+ * Ansehen: hin, kurz verweilen, wieder zurück an denselben Platz.
+ *
+ * Beim Verweilen neigt sich die Karte hin und her, wie in der Hand eines
+ * Menschen – sonst sähe die Pause aus wie ein Hänger. Gezeigt wird die
+ * ganze Zeit nur die Rückseite.
+ */
+function lookFrames(from, spot, share) {
+  const x0 = from.left;
+  const y0 = from.top;
+  const x1 = spot.x - from.width / 2;
+  const y1 = spot.y - from.height / 2;
+  const move = 'cubic-bezier(.3, .1, .25, 1)';
+  const card = (x, y, scale, tilt, turn) =>
+    `translate3d(${x}px, ${y}px, 0) scale(${scale}) rotateX(${tilt}deg) rotateY(${turn}deg)`;
+  const shade = (x, y, scale) => `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+  const drop = { x: APEX_RISE * LIGHT.x, y: APEX_RISE * LIGHT.y };
+  return {
+    card: [
+      { offset: 0, transform: card(x0, y0, 1, 0, 0), easing: move },
+      { offset: share, transform: card(x1, y1, 1.22, 14, -12), easing: 'ease-in-out' },
+      { offset: 0.5, transform: card(x1, y1, 1.22, 14, 12), easing: 'ease-in-out' },
+      { offset: 1 - share, transform: card(x1, y1, 1.22, 14, -6), easing: move },
+      { offset: 1, transform: card(x0, y0, 1, 0, 0) },
+    ],
+    shadow: [
+      { offset: 0, transform: shade(x0, y0 + 4, 0.94), opacity: 0.55, easing: move },
+      { offset: share, transform: shade(x1 + drop.x, y1 + drop.y, 1.2), opacity: 0.4 },
+      { offset: 1 - share, transform: shade(x1 + drop.x, y1 + drop.y, 1.2), opacity: 0.4, easing: move },
+      { offset: 1, transform: shade(x0, y0 + 4, 0.94), opacity: 0.55 },
+    ],
+  };
 }
