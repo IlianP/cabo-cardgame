@@ -6,7 +6,7 @@
  * Hintergrund nach einer neueren Fassung schauen.
  */
 
-const VERSION = 'cabo-v9';
+const VERSION = 'cabo-v10';
 const ASSETS = [
   './',
   'index.html',
@@ -28,6 +28,7 @@ const ASSETS = [
   'js/multi.js',
   'js/webrtc.js',
   'js/scenes.js',
+  'js/recap.js',
   'js/flight.js',
   'js/anchors.js',
   'js/seating.js',
