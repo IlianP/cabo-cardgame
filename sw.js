@@ -28,6 +28,7 @@ const ASSETS = [
   'js/multi.js',
   'js/webrtc.js',
   'js/scenes.js',
+  'js/recap.js',
   'js/flight.js',
   'js/anchors.js',
   'js/seating.js',

@@ -28,6 +28,7 @@ export const DEFAULT_RULES = {
   holdToReveal: true, // Karte nur sichtbar, solange der Finger daraufliegt
   peekSeconds: 5, // Maximale Anzeigedauer einer geheimen Karte
   memoryAid: false, // eigene, bereits gesehene Karten markieren
+  recap: 'all', // Rückblick vor dem Zug: 'all', 'last' oder 'off'
 
   // --- Fehlersuche ---
   debugState: true, // 🪲-Knopf: Spielzustand und Verlauf in die Zwischenablage
@@ -90,6 +91,17 @@ export const RULE_GROUPS = [
   {
     title: 'Sichtschutz & Bedienung',
     items: [
+      {
+        key: 'recap',
+        label: 'Rückblick vor dem Zug',
+        type: 'choice',
+        hint: 'Spielt dir vor deinem Zug vor, was die anderen gemacht haben, seit du zuletzt dran warst. Verdeckte Karten bleiben dabei verdeckt.',
+        options: [
+          { value: 'all', label: 'Alle' },
+          { value: 'last', label: 'Letzter' },
+          { value: 'off', label: 'Aus' },
+        ],
+      },
       {
         key: 'holdToReveal',
         label: 'Halten zum Ansehen',

@@ -214,8 +214,8 @@ function startGame(fromState = null) {
 
 /** Nur die Bedien-Einstellungen dürfen eine laufende Partie überschreiben. */
 function pickDisplayRules(source) {
-  const { holdToReveal, peekSeconds, usePins, memoryAid, debugState } = source;
-  return { holdToReveal, peekSeconds, usePins, memoryAid, debugState };
+  const { holdToReveal, peekSeconds, usePins, memoryAid, recap, debugState } = source;
+  return { holdToReveal, peekSeconds, usePins, memoryAid, recap, debugState };
 }
 
 function openMenu() {
@@ -318,6 +318,8 @@ Punkte hat.</p>
   <li>Zwischen zwei Zügen liegt immer ein Sperrbildschirm. Erst weitergeben, dann antippen.</li>
   <li>Geheime Karten sind nur sichtbar, solange dein Finger daraufliegt – und höchstens für die
       eingestellte Dauer.</li>
+  <li>Vor deinem Zug läuft ein Rückblick: was die anderen gemacht haben, seit du zuletzt dran warst.
+      Er zeigt nur, was am Tisch jeder gesehen hätte. Tippen auf den Tisch springt weiter.</li>
   <li>Optional lässt sich pro Spieler eine PIN vergeben.</li>
   <li>Die Merkhilfe markiert Karten, die du schon gesehen hast. Zum Nachschauen hältst du sie
       wieder gedrückt – auf dem Bildschirm steht nie ein Wert offen herum.</li>

@@ -802,6 +802,10 @@ export class CaboGame {
       actor: done,
       next: s.current,
       hands: s.players.map((p) => p.hand.slice()),
+      // Ausgangspunkt für den Rückblick (recap.js). Zwei Karten reichen:
+      // Wer die oberste nimmt, legt im selben Zug wieder eine darauf.
+      discard: s.discard.slice(-2),
+      deckLeft: s.deck.length,
     });
     this._handoff(s.current, 'turn');
   }

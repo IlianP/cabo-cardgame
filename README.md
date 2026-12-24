@@ -48,6 +48,21 @@ das so, dass geheime Informationen nie länger als nötig auf dem Bildschirm ste
 Was die App absichtlich *nicht* tut: dir deine eigenen Karten dauerhaft zeigen. Das
 Vergessen der eigenen Hand ist der Kern von Cabo.
 
+## Rückblick vor dem Zug
+
+Wer das Tablet bekommt, hat die Züge der anderen nicht unbedingt gesehen. Nach dem
+Entsperren spielt die App deshalb vor, was seit dem eigenen letzten Zug passiert ist:
+Schritt für Schritt, mit Kartenflug, einem Satz dazu und Markierungen an den betroffenen
+Plätzen. Betrifft ein Schritt die eigenen Karten („Cem sieht sich deine Karte auf Platz 2
+an“), ist er orange hervorgehoben.
+
+- **Nur was am Tisch jeder gesehen hätte.** Welcher Platz getauscht oder angesehen wurde
+  und was offen auf die Ablage kam – nie, was verdeckt blieb. `js/recap.js` nennt verdeckt
+  reisende Karten gar nicht erst, die Oberfläche kann also nichts verraten.
+- **Niemand muss warten.** Tippen auf den Tisch springt zum nächsten Schritt,
+  „Überspringen“ beendet den Rückblick. Danach lässt er sich noch einmal ansehen.
+- **Einstellbar** unter *Sichtschutz & Bedienung*: alle Züge, nur der letzte, oder aus.
+
 ## Aufs Tablet bekommen
 
 ### Variante A – über GitHub Pages (empfohlen)
@@ -218,6 +233,7 @@ js/multi.js             Oberfläche für Tisch und Hand
 js/art.js               Zuordnung Kartenwert -> Bilddatei
 js/debug.js             Debug-Zustand als kopierbarer Text
 js/scenes.js            Choreografie: welcher Zug wird wie zur Bewegung
+js/recap.js             Rückblick: was seit dem eigenen letzten Zug geschah
 js/seating.js           Sitzordnung: in welcher Richtung sitzt wer am Tisch
 js/flight.js            Flugebene: spielt die Bewegungen ab
 js/ui.js                Zeichnen des Spieltisches, Eingaben
@@ -235,6 +251,7 @@ test/host.test.mjs      Tests des Mehrgeräte-Modus
 test/webrtc.test.mjs    Tests des WebRTC-Transports (ohne Browser)
 test/sw.test.mjs        Tests des Service Workers (ohne Browser)
 test/scenes.test.mjs    Tests der Choreografie und der Sitzordnung
+test/recap.test.mjs     Tests des Rückblicks
 multi.html              Einstieg in den Mehrgeräte-Modus
 ```
 
@@ -257,7 +274,7 @@ früher verraten als das Spiel selbst.
 npm test
 ```
 
-134 Tests decken Deckaufbau, Kartenkräfte, Mehrfach-Ablage mit richtiger und falscher Ansage,
+149 Tests decken Deckaufbau, Kartenkräfte, Mehrfach-Ablage mit richtiger und falscher Ansage,
 Nachmischen bei leerem Stapel, die Abrechnung inklusive Strafpunkten und Gleichstand,
 Shoot the Moon, Punktlandung, Startspielerwechsel, Spielende und das Speichern ab –
 dazu den Ereignis-Verlauf, den Debug-Bericht, die Sichten-Filterung und den
@@ -265,7 +282,8 @@ Mehrgeräte-Modus (Beitreten, Wiederverbinden, doppelte und veraltete Nachrichte
 WebRTC-Transport (auch das Aufräumen verlorener Verbindungen), den Service Worker
 (Seitenaufrufe bei Serverfehlern und ohne Netz, vollständige Offline-Liste) sowie die
 Choreografie der Animationen samt der Prüfung, dass keine Animation eine verdeckte Karte
-verrät.
+verrät. Der Rückblick wird an 120 zufällig gespielten Runden geprüft: Er darf keine Karte
+nennen, die nie offen lag, und muss genau auf dem Tisch enden, auf dem es weitergeht.
 
 `RTCPeerConnection` gibt es in Node nicht – der echte Handschlag zwischen zwei Browsern
 läuft deshalb als eigenes Werkzeug, das einen Browser braucht und darum nicht in `npm test`

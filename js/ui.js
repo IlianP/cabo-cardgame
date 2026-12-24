@@ -13,6 +13,7 @@ import { artFor, CARD_BACK } from './art.js';
 import { attachReveal, makeTimerRing } from './privacy.js';
 import { copyDebugState } from './debug.js';
 import { newEntries, latestSeq, scenesForAll } from './scenes.js';
+import { recapFor, MARK, RECAP } from './recap.js';
 import * as flight from './flight.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +28,9 @@ const el = {
   deckCount: $('deck-count'),
   discardPile: $('pile-discard'),
   discardCard: $('discard-card'),
+  discardUnder: $('discard-under'),
+  table: $('table'),
+  recapHead: $('recap-head'),
   drawnArea: $('drawn-area'),
   prompt: $('prompt'),
   buttons: $('buttons'),
@@ -62,6 +66,9 @@ let lastGateKey = '';
 let revealSeen = false;
 let toastTimer = 0;
 let lastSeq = 0;
+let lastPhase = null;
+/** Laufender Rückblick: {steps, step, beat, timer} – oder null. */
+let recap = null;
 
 const settings = () => ({
   holdToReveal: game?.rules.holdToReveal ?? true,
@@ -116,7 +123,9 @@ function cardMarkup(card, { faceUp, extra = '', classes = [], slotNo = null }) {
     return `<div class="card card--empty ${classes.join(' ')}" ${extra}></div>`;
   }
   const cls = ['card', faceUp ? 'card--up' : 'card--down', ...classes];
-  const styles = [`--hue:${hueFor(card.value)}`];
+  // Die Wertfarbe nur an offene Karten: An einer verdeckten hat sie nichts
+  // verloren, und im Rückblick kennt die Oberfläche den Wert gar nicht.
+  const styles = faceUp ? [`--hue:${hueFor(card.value)}`] : [];
 
   const art = faceUp ? artFor(card.value) : CARD_BACK;
   if (art) {
@@ -163,33 +172,39 @@ function isLanding(s, owner, slot) {
 
 function renderHud() {
   const s = game.state;
+  const { turn, cabo } = tableau();
   el.hudRound.textContent = `Runde ${s.round}`;
   el.hudScores.innerHTML = s.players
     .map((p) => {
       const cls = ['score-chip'];
-      if (p.id === s.current && s.phase !== PHASE.ROUND_END && s.phase !== PHASE.GAME_END) {
-        cls.push('is-current');
-      }
-      if (s.cabo && s.cabo.caller === p.id) cls.push('is-cabo');
+      if (p.id === turn) cls.push('is-current');
+      if (p.id === cabo) cls.push('is-cabo');
       return `<span class="${cls.join(' ')}">${esc(p.name)} <b>${p.score}</b></span>`;
     })
     .join('');
 }
 
 function seatMarkup(s, player, isViewer) {
+  const { hands, turn, cabo, open, marks } = tableau();
   const cls = ['seat'];
-  if (player.id === s.current && s.phase !== PHASE.ROUND_END) cls.push('is-turn');
-  if (s.cabo && s.cabo.caller === player.id) cls.push('is-cabo');
+  if (player.id === turn) cls.push('is-turn');
+  if (player.id === cabo) cls.push('is-cabo');
 
-  const cards = player.hand
-    .map((id, slot) => {
+  const cards = hands[player.id]
+    .map((filled, slot) => {
       const classes = [];
       let extra = `data-owner="${player.id}" data-slot="${slot}"`;
+      const mark = marks.find((m) => m.owner === player.id && m.slot === slot);
+      if (mark) {
+        classes.push('card--mark', `card--mark-${mark.kind}`);
+        if (isViewer) classes.push('card--mark-mine');
+      }
       if (isSelectable(s, player.id, slot)) classes.push('card--target');
       if (isLanding(s, player.id, slot)) classes.push('card--landing');
       if (isChosen(s, player.id, slot)) classes.push('card--chosen');
       if (
         isViewer &&
+        !recap &&
         game.rules.memoryAid &&
         s.knowledge?.[player.id]?.[slot] &&
         !classes.includes('card--target')
@@ -197,8 +212,9 @@ function seatMarkup(s, player, isViewer) {
         classes.push('card--known', 'card--peekable');
         extra += ` data-peek="${s.knowledge[player.id][slot]}"`;
       }
-      return cardMarkup(id == null ? null : game.card(id), {
-        faceUp: false,
+      const shown = open[`${player.id}:${slot}`];
+      return cardMarkup(filled ? (game.card(shown) ?? HIDDEN) : null, {
+        faceUp: shown != null,
         extra,
         classes,
         slotNo: slot + 1,
@@ -206,7 +222,7 @@ function seatMarkup(s, player, isViewer) {
     })
     .join('');
 
-  const tag = s.cabo && s.cabo.caller === player.id ? '<span class="tag">Cabo</span>' : '';
+  const tag = player.id === cabo ? '<span class="tag">Cabo</span>' : '';
   return `<div class="${cls.join(' ')}">
       <div class="seat-name">${esc(player.name)}${tag}</div>
       <div class="seat-hand">${cards}</div>
@@ -223,35 +239,80 @@ function renderSeats() {
   el.me.innerHTML = viewer == null ? '' : seatMarkup(s, s.players[viewer], true);
 }
 
+/** Zeichnet eine offene Karte – oder den leeren Platz – in ein Stapel-Feld. */
+function paintPileCard(node, card, className) {
+  node.className = `${className} card ${card ? 'card--up' : 'card--empty'}`;
+  node.removeAttribute('style');
+  node.innerHTML = card ? cardFaceHTML(card) : '';
+  if (!card) return;
+  const art = artFor(card.value);
+  node.style.setProperty('--hue', hueFor(card.value));
+  if (art) {
+    node.classList.add('card--art');
+    node.style.setProperty('--art', `url('${art}')`);
+  }
+}
+
+/** Kleinste Kartenbreite für Gegner – darunter trifft man sie nicht mehr. */
+const MIN_CARD = 34;
+
+/**
+ * Verkleinert die Karten der Gegner, bis alle auf den Bildschirm passen.
+ *
+ * Ab drei Gegnern bricht die Reihe um, und die letzte Hand läge sonst
+ * unterhalb des sichtbaren Bereichs: Man sähe weder ihre Züge noch käme
+ * man ohne Scrollen an ihre Karten. Läuft nach dem Zeichnen des ganzen
+ * Tisches, weil der Platz auch von der Fußzeile abhängt.
+ */
+function fitOpponents() {
+  const box = el.opponents;
+  const tooTall = () => box.scrollHeight > box.clientHeight + 1;
+  box.style.removeProperty('--card-w');
+  if (!tooTall()) return;
+  const card = box.querySelector('.card');
+  if (!card) return;
+  for (let w = Math.floor(card.offsetWidth) - 3; w >= MIN_CARD; w -= 3) {
+    box.style.setProperty('--card-w', `${w}px`);
+    if (!tooTall()) return;
+  }
+  box.style.setProperty('--card-w', `${MIN_CARD}px`);
+}
+
+/** Passt trotzdem nicht alles hin, wenigstens den zeigen, um den es geht. */
+function scrollToSeat(playerId) {
+  const seat = el.opponents.querySelector(`[data-owner="${playerId}"]`)?.closest('.seat');
+  if (!seat) return;
+  const box = el.opponents.getBoundingClientRect();
+  const r = seat.getBoundingClientRect();
+  if (r.top < box.top) el.opponents.scrollTop += r.top - box.top;
+  else if (r.bottom > box.bottom) el.opponents.scrollTop += r.bottom - box.bottom;
+}
+
 function renderCenter() {
   const s = game.state;
-  el.deckCount.textContent = s.deck.length;
+  const { pile, deckLeft, drawn } = tableau();
+  el.table.classList.toggle('is-recap', Boolean(recap));
+  el.deckCount.textContent = deckLeft;
 
-  const top = s.discard.length ? game.card(s.discard[s.discard.length - 1]) : null;
-  el.discardCard.className = 'pile-card';
-  el.discardCard.removeAttribute('style');
-  if (top) {
-    el.discardCard.classList.add('card', 'card--up');
-    const art = artFor(top.value);
-    el.discardCard.style.setProperty('--hue', hueFor(top.value));
-    if (art) {
-      el.discardCard.classList.add('card--art');
-      el.discardCard.style.setProperty('--art', `url('${art}')`);
-    }
-    el.discardCard.innerHTML = cardFaceHTML(top);
-  } else {
-    el.discardCard.classList.add('card', 'card--empty');
-    el.discardCard.innerHTML = '';
-  }
+  paintPileCard(el.discardCard, game.card(pile.at(-1)), 'pile-card');
+  // Solange eine Karte zur Ablage fliegt, ist die oberste noch versteckt.
+  // Darunter liegt dann die vorige statt eines Lochs.
+  paintPileCard(el.discardUnder, game.card(pile.at(-2)), 'pile-card pile-under');
 
-  const canDraw = s.phase === PHASE.TURN;
+  const canDraw = s.phase === PHASE.TURN && !recap;
   el.deckPile.disabled = !canDraw || s.deck.length === 0;
   el.deckPile.classList.toggle('is-active', canDraw && s.deck.length > 0);
   el.discardPile.disabled = !canDraw || !s.discard.length;
   el.discardPile.classList.toggle('is-active', canDraw && s.discard.length > 0);
 
   el.drawnArea.innerHTML = '';
-  if (s.drawn != null) {
+  if (recap) {
+    if (drawn) {
+      el.drawnArea.innerHTML = cardMarkup(game.card(drawn.card) ?? HIDDEN, {
+        faceUp: drawn.card != null,
+      });
+    }
+  } else if (s.drawn != null) {
     const card = game.card(s.drawn);
     const fromDeck = s.drawnFrom === 'deck';
     const wrap = document.createElement('div');
@@ -393,7 +454,8 @@ function describe() {
 }
 
 function renderActions() {
-  const { prompt, buttons } = describe();
+  const { prompt, buttons } = recap ? describeRecap() : describe();
+  renderRecapHead();
   el.prompt.innerHTML = prompt;
   el.buttons.innerHTML = '';
   for (const b of buttons) {
@@ -721,7 +783,9 @@ async function onDebugClick() {
 function ghostFor(scene) {
   const card = scene.card == null ? null : game?.card(scene.card);
   const holder = document.createElement('div');
-  holder.innerHTML = cardMarkup(card, {
+  // Ohne Karte fliegt eine Rückseite: Der Rückblick nennt verdeckt
+  // reisende Karten absichtlich nicht.
+  holder.innerHTML = cardMarkup(card ?? HIDDEN, {
     faceUp: scene.faceUp && Boolean(card),
     classes: ['card--ghost'],
   });
@@ -753,17 +817,172 @@ function runAnimations() {
   flight.pump();
 }
 
+// -------------------------------------------------------------- Rückblick
+
+/** Eine Karte, von der nur feststeht, dass sie da liegt. */
+const HIDDEN = Object.freeze({});
+
+/**
+ * Was gerade auf dem Tisch zu zeichnen ist.
+ *
+ * Normalerweise der Spielzustand; während des Rückblicks der nachgestellte
+ * Tisch aus recap.js. Alles, was Hände, Stapel und Ablage zeichnet, fragt
+ * hier und nicht den Zustand – sonst stünde im Rückblick schon da, was
+ * erst drei Schritte später passiert.
+ */
+function tableau() {
+  const s = game.state;
+  if (recap) {
+    const step = recap.steps[recap.step];
+    const { board, marks } = step.beats[recap.beat];
+    return { ...board, marks, turn: step.actor };
+  }
+  const over = s.phase === PHASE.ROUND_END || s.phase === PHASE.GAME_END;
+  return {
+    hands: s.players.map((p) => p.hand.map((id) => id != null)),
+    pile: s.discard,
+    deckLeft: s.deck.length,
+    drawn: null,
+    open: {},
+    marks: [],
+    cabo: s.cabo?.caller ?? null,
+    turn: over ? null : s.current,
+  };
+}
+
+/** Schritte des Rückblicks für den, der gerade dran ist. */
+function recapSteps() {
+  const s = game.state;
+  return s.phase === PHASE.TURN ? recapFor(s, s.current, game.rules.recap ?? RECAP.ALL) : [];
+}
+
+function startRecap() {
+  const steps = recapSteps();
+  if (!steps.length) return false;
+  clearTimeout(recap?.timer);
+  recap = { steps, step: 0, beat: 0, timer: 0 };
+  // Der Rückblick zeigt auch den letzten Zug; was die Übergabesperre
+  // davon aufgehoben hat, liefe sonst doppelt.
+  flight.reset();
+  lastSeq = latestSeq(game.state);
+  return true;
+}
+
+function stopRecap() {
+  if (!recap) return;
+  clearTimeout(recap.timer);
+  recap = null;
+  flight.reset();
+}
+
+/** Zeigt das aktuelle Standbild und lässt die Karten dorthin fliegen. */
+function playBeat() {
+  const step = recap.steps[recap.step];
+  const beat = step.beats[recap.beat];
+  renderTable();
+  for (const m of beat.marks) scrollToSeat(m.owner);
+  scrollToSeat(step.actor);
+  flight.setPaused(false);
+  flight.applyMasks();
+  flight.enqueue(beat.scenes);
+  flight.pump();
+  clearTimeout(recap.timer);
+  recap.timer = setTimeout(nextBeat, beat.ms);
+}
+
+function nextBeat() {
+  if (!recap) return;
+  if (recap.beat + 1 < recap.steps[recap.step].beats.length) {
+    recap.beat += 1;
+    playBeat();
+  } else {
+    nextStep();
+  }
+}
+
+/** Zum nächsten Schritt – von selbst oder weil jemand auf den Tisch tippt. */
+function nextStep() {
+  if (!recap) return;
+  flight.reset();
+  if (recap.step + 1 >= recap.steps.length) {
+    stopRecap();
+    render();
+    return;
+  }
+  recap.step += 1;
+  recap.beat = 0;
+  playBeat();
+}
+
+function describeRecap() {
+  const step = recap.steps[recap.step];
+  const who = game.state.players[step.actor]?.name ?? '';
+  return {
+    prompt: `<b>${esc(who)}</b> ${esc(step.text)}`,
+    buttons: [
+      {
+        label: 'Überspringen',
+        run: () => {
+          stopRecap();
+          render();
+        },
+      },
+    ],
+  };
+}
+
+/** Kopfzeile: im Rückblick der Fortschritt, danach der Knopf zum Wiederholen. */
+function renderRecapHead() {
+  el.recapHead.innerHTML = '';
+  const steps = recap ? recap.steps : recapSteps();
+  el.recapHead.classList.toggle('hidden', !steps.length);
+  el.recapHead.classList.toggle('is-you', Boolean(recap?.steps[recap.step].concernsYou));
+  if (!steps.length) return;
+
+  if (recap) {
+    // Beim ersten Zug der Runde gibt es noch keinen eigenen davor.
+    const s = game.state;
+    const played = s.log.some(
+      (e) => e.round === s.round && e.type === 'turnEnd' && e.actor === s.current,
+    );
+    const since = played ? 'Seit deinem letzten Zug' : 'Seit Rundenbeginn';
+    el.recapHead.textContent = `${since} · ${recap.step + 1} von ${steps.length}`;
+    return;
+  }
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'recap-again';
+  again.textContent = '↺ Rückblick noch einmal zeigen';
+  again.addEventListener('click', () => {
+    if (startRecap()) playBeat();
+  });
+  el.recapHead.append(again);
+}
+
 // ----------------------------------------------------------------- Gesamt
 
-export function render() {
+/** Der Teil des Bildschirms, den auch der Rückblick bespielt. */
+function renderTable() {
   for (const d of detachers) d();
   detachers = [];
-
-  const s = game.state;
   renderHud();
   renderSeats();
   renderCenter();
   renderActions();
+  fitOpponents();
+}
+
+export function render() {
+  const s = game.state;
+
+  // Der Rückblick beginnt mit dem Entsperren: Vorher schaut noch der
+  // vorige Spieler zu, danach will der neue seinen Zug planen.
+  const unlocked = lastPhase === PHASE.HANDOFF && s.phase === PHASE.TURN;
+  lastPhase = s.phase;
+  if (recap && (s.phase !== PHASE.TURN || game.rules.recap === RECAP.OFF)) stopRecap();
+  const starting = unlocked && startRecap();
+
+  renderTable();
   renderGate();
   renderReveal();
   renderDebugButton();
@@ -774,8 +993,15 @@ export function render() {
     closeModal();
   }
 
-  attachMemoryPeeks();
-  runAnimations();
+  if (starting) {
+    playBeat();
+  } else if (recap) {
+    // Neu gezeichnet, während er läuft – etwa nach einer Einstellung im Menü.
+    flight.applyMasks();
+  } else {
+    attachMemoryPeeks();
+    runAnimations();
+  }
   hooks.onChange?.(s);
 }
 
@@ -799,11 +1025,30 @@ function wire() {
     if (!target) return;
     guard(() => game.selectCard(Number(target.dataset.owner), Number(target.dataset.slot)));
   };
+  // Im Rückblick heißt Tippen auf den Tisch „weiter“. Auf pointerup, weil
+  // die Stapel dann gesperrt sind und gesperrte Knöpfe keinen Klick melden.
+  // Endet der Rückblick mit genau diesem Tipp, sind sie wieder frei, bevor
+  // der Klick eintrifft – der würde dann ungewollt eine Karte ziehen.
+  // Deshalb gehört eine im Rückblick begonnene Berührung ganz ihm.
+  let recapTap = false;
+  el.table.addEventListener('pointerdown', () => (recapTap = Boolean(recap)), true);
+  el.table.addEventListener('pointerup', () => recapTap && nextStep());
+  el.table.addEventListener(
+    'click',
+    (e) => {
+      if (!recapTap) return;
+      recapTap = false;
+      e.stopPropagation();
+    },
+    true,
+  );
   el.opponents.addEventListener('click', tableClick);
   el.me.addEventListener('click', tableClick);
 
   el.deckPile.addEventListener('click', () => guard(() => game.drawFromDeck()));
   el.discardPile.addEventListener('click', () => guard(() => game.takeDiscard()));
+
+  window.addEventListener('resize', () => game && fitOpponents());
 
   buildPinPad();
   el.pinPad.addEventListener('click', (e) => {
@@ -831,6 +1076,7 @@ export function mount(instance, callbacks = {}) {
   // Beim Einsteigen in eine laufende Partie steht der bisherige Verlauf
   // schon da – der soll nicht als Animation nachgeholt werden.
   lastSeq = latestSeq(instance.state);
+  lastPhase = instance.state.phase;
   flight.configure({ ghostFor, seatFor });
   flight.setPaused(false);
   el.screenGame.classList.remove('hidden');
@@ -841,6 +1087,7 @@ export function mount(instance, callbacks = {}) {
 export function unmount() {
   for (const d of detachers) d();
   detachers = [];
+  stopRecap();
   flight.reset();
   el.debugBtn.classList.add('hidden');
   el.screenGame.classList.add('hidden');
