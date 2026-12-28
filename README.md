@@ -230,7 +230,14 @@ js/host.js              Gastgeber: prüft Züge, verteilt Sichten
 js/client.js            Gerät: hält seine Sicht, schickt Absichten
 js/transport.js         wie Nachrichten reisen (Speicher, BroadcastChannel)
 js/webrtc.js            direkte Verbindung zwischen zwei Geräten
-js/multi.js             Oberfläche für Tisch und Hand
+js/multi.js             Einstieg mit mehreren Geräten: Tisch oder Hand?
+js/table.js, js/hand.js Oberfläche des Tablets und der Handys
+js/board.js             Plätze und Stapel aus einer Sicht zeichnen
+js/cards.js, js/dialog.js, js/result.js  Karten, Dialoge, Abrechnung – für beide Modi
+js/room.js              Leitung zum Raum-Dienst, verbindet sich selbst neu
+js/room-protocol.js     was Dienst und Geräte gleich wissen müssen
+js/qr.js, js/awake.js   QR-Code; Bildschirm wach halten
+worker/                 der Raum-Dienst (Cloudflare Worker und Durable Object)
 js/art.js               Zuordnung Kartenwert -> Bilddatei
 js/debug.js             Debug-Zustand als kopierbarer Text
 js/scenes.js            Choreografie: welcher Zug wird wie zur Bewegung
@@ -244,6 +251,7 @@ sw.js                   Service Worker für den Offline-Betrieb
 tools/art-prompts.json  Modell, Parameter und Prompts der Bildgenerierung
 tools/generate-art.mjs  erzeugt und rechnet die Kartenbilder um
 tools/make-icons.py     erzeugt die App-Icons (nur Standardbibliothek)
+tools/room-check.mjs    ganze Partie mit Tablet und drei Handys im Browser
 tools/rtc-check.mjs     echter WebRTC-Handschlag zwischen zwei Browser-Seiten
 test/engine.test.mjs    Tests der Spiellogik
 test/debug.test.mjs     Tests von Ereignis-Verlauf und Debug-Bericht
@@ -298,19 +306,21 @@ node tools/rtc-check.mjs
 Ein schon vorhandenes Playwright wird ebenfalls gefunden – im Projekt, über `NODE_PATH`
 oder global installiert (`npm install -g playwright`); der erste Schritt entfällt dann.
 
-## Mehrgeräte-Modus – Stand der Dinge
+## Mit Handys spielen
 
-Das Ziel aus Issue #1: Das Tablet liegt fest in der Mitte und zeigt den **Tisch**, jeder
-öffnet zusätzlich auf dem eigenen Handy eine **Hand**.
+Das Tablet liegt fest in der Mitte und zeigt den **Tisch**, jeder hat auf dem eigenen Handy die
+eigene **Hand** (Issue #1). Tablet: `multi.html` öffnen, Namen eintragen, „Tisch eröffnen“. Handys:
+Code scannen, eigenen Namen antippen. Der Ein-Gerät-Modus besteht unverändert daneben.
 
-> **Heute funktioniert das nur zwischen Fenstern desselben Browsers auf demselben Gerät.**
-> Ein zweites Gerät im selben WLAN kann sich noch nicht verbinden – dafür fehlt der
-> Transport (siehe unten). Am Wohnzimmertisch spielst du bis dahin im Ein-Gerät-Modus.
+Die Geräte finden sich über einen kleinen Raum-Dienst (`worker/`, Cloudflare). Er reicht Nachrichten
+nur weiter; Karten und Regeln bleiben auf dem Tablet. Plan, Schutz und Verhalten bei Abbrüchen:
+[docs/MEHRGERAETE.md](docs/MEHRGERAETE.md).
 
-Was schon steht, ist alles außer der Verbindung: die Aufteilung in Tisch und Hand, die
-Filterung der Sichten, der Gastgeber mit Regelprüfung, Beitreten und Wiederverbinden. Zum
-Ausprobieren: `multi.html`, Tisch in einem Tab, jede Hand in einem weiteren. Beide Modi
-bestehen nebeneinander; der Ein-Gerät-Modus bleibt unverändert.
+> **Der Dienst ist noch nicht veröffentlicht.** Bis dahin geht es nur lokal (`npx wrangler dev`) oder in
+> mehreren Fenstern eines Browsers. Veröffentlichen: `npx wrangler deploy`. Ändert sich die
+> Adresse, muss sie in `js/multi.js` (`SERVICES`) angepasst werden.
+
+Durchlauf mit einem Tablet und drei Handys im Browser: `node tools/room-check.mjs`.
 
 ### Wie es aufgebaut ist
 
@@ -392,12 +402,8 @@ anderen gehen dort hinein. Dann sind alle in einem Netz und WebRTC verbindet sie
 Bluetooth geht nicht – ein Browser kann sich darüber nur *mit* einem Gerät verbinden, aber
 sich nicht selbst anbieten; zwei Browser finden sich so nie.
 
-Die Mehrgeräte-Oberfläche ist bewusst schlicht: Sie zeigt, dass die Aufteilung trägt, und
-ersetzt noch nicht die ausgearbeitete Oberfläche des Ein-Gerät-Modus.
-
 ## Was noch fehlen könnte
 
-- **Verbindung zwischen echten Geräten** – siehe Issue #1.
 - **Einwerfen (Snap)**: eigene Spielregel, im Mehrgeräte-Modus besonders reizvoll.
 - **Computergegner** für Partien zu zweit.
 - **Statistik** über mehrere Abende.

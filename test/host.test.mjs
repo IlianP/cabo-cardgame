@@ -505,6 +505,97 @@ test('Der Tisch selbst besetzt keinen Spielplatz', () => {
   assert.equal(t.table.view.players.every((p) => p.connected), true);
 });
 
+// -------------------------------------------------- Jeder am eigenen Gerät
+
+/** Wie `newTable`, aber ohne Übergaben. `gone` sammelt Abmeldungen. */
+function newPhoneGame(names = ['Anna', 'Bea'], rules = {}, seed = 7) {
+  const hub = new MemoryHub();
+  const players = names.map((name) => ({ name }));
+  const game = new CaboGame({ players, rules, rng: mulberry32(seed) });
+  const saved = [];
+  const host = new CaboHost(game, {
+    transport: hub.connect('host'),
+    ownDevices: true,
+    onChange: (state) => saved.push(state.version),
+  });
+  const gone = [];
+  const phones = names.map((_, i) => {
+    const client = new CaboClient(hub.connect(`handy-${i}`), { onGone: (why) => gone.push([i, why]) });
+    client.join(i);
+    return client;
+  });
+  return { hub, host, phones, gone, saved, players };
+}
+
+test('Mit eigenen Geräten gibt es keine Übergabe – die ganze Runde lang nicht', () => {
+  const t = newPhoneGame();
+  for (let i = 0; i < 400 && t.host.game.state.phase !== PHASE.ROUND_END; i++) {
+    const s = t.host.game.state;
+    assert.notEqual(s.phase, PHASE.HANDOFF, 'der Sperrbildschirm gehört zum einen Tablet');
+    const phone = t.phones.find((p) => p.can.length);
+    const { can, selectable } = phone.view.you;
+    if (can.includes('selectCard')) phone.act('selectCard', selectable[0].owner, selectable[0].slot);
+    else phone.act(can.find((a) => a === 'callCabo') ?? can[0]);
+  }
+  assert.equal(t.host.game.state.phase, PHASE.ROUND_END);
+  t.phones[1].act('nextRound');
+  assert.equal(t.phones[1].view.round, 2);
+  assert.equal(t.phones[1].view.phase, PHASE.PEEK, 'auch in der nächsten Runde nicht');
+});
+
+test('Wessen Platz übernommen wird, der erfährt es', () => {
+  const t = newPhoneGame();
+  const spare = new CaboClient(t.hub.connect('neu'));
+  spare.join(1);
+  assert.deepEqual(t.gone, [[1, 'replaced']]);
+  assert.equal(t.phones[1].view, null, 'das alte Handy zeigt nicht still den alten Stand');
+  assert.equal(spare.view.you.id, 1);
+  assert.equal(t.phones[0].audience, 0, 'alle anderen sitzen noch');
+});
+
+test('Die Platzliste sagt dem Fragenden, welcher Platz seiner ist', () => {
+  const t = newPhoneGame();
+  const seen = [];
+  t.phones[0].onLobby = (players) => seen.push(players);
+  t.phones[0].lobby();
+  const list = seen[0].map(({ name, taken, yours }) => [name, taken, yours]);
+  assert.deepEqual(list, [
+    ['Anna', true, true],
+    ['Bea', true, false],
+  ]);
+});
+
+test('Nochmal spielen: neue Partie, alle behalten ihren Platz', () => {
+  const t = newPhoneGame();
+  t.phones[0].act('selectCard', 0, 0);
+  const before = t.saved.length;
+  t.host.restart(new CaboGame({ players: t.players, rng: mulberry32(9) }));
+
+  assert.equal(t.saved.length, before + 1, 'die neue Partie wird sofort gespeichert');
+  for (const [i, phone] of t.phones.entries()) {
+    assert.equal(phone.view.you.id, i);
+    assert.equal(phone.view.phase, PHASE.PEEK);
+    assert.equal(phone.view.reveal, null);
+  }
+  assert.deepEqual(t.gone, []);
+});
+
+test('Beendet der Tisch die Partie, hören es alle Geräte', () => {
+  const t = newPhoneGame();
+  t.host.tell({ type: 'ended' });
+  assert.deepEqual(t.gone, [[0, 'ended'], [1, 'ended']]);
+  assert.equal(t.phones[0].act('drawFromDeck'), false, 'ohne Sicht kein Zug');
+});
+
+test('An die Geräte geht nur das Ende des Verlaufs', () => {
+  const t = newPhoneGame();
+  const { log } = t.host.game.state;
+  for (let i = 0; i < 200; i++) log.push({ n: 1000 + i, round: 1, type: 'turnEnd', actor: 0 });
+  t.phones[0].resync();
+  assert.ok(t.phones[0].view.log.length < 40);
+  assert.equal(t.phones[0].view.log.at(-1).n, viewFor(t.host.game.state, 0).log.at(-1).n);
+});
+
 test('Ohne Geräteliste behauptet die Sicht nichts über Anwesenheit', () => {
   // Der Ein-Gerät-Modus baut Sichten ohne Gastgeber – dort wäre „niemand
   // verbunden“ eine falsche Aussage, nicht bloß eine fehlende.

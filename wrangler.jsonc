@@ -1,0 +1,35 @@
+{
+  // Cabo auf Cloudflare Workers: die Seiten und der Raum-Dienst für den
+  // Mehrgeräte-Modus. Veröffentlichen: npx wrangler deploy (README, „Mit Handys spielen“).
+  "name": "cabo",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-15",
+
+  "assets": {
+    // Das Spiel hat keinen Build-Schritt, die Dateien liegen direkt im Repository.
+    // Was nicht ins Netz gehört, steht in .assetsignore.
+    "directory": ".",
+    "binding": "ASSETS",
+    // Dateien unter genau ihrem Namen ausliefern. Die Voreinstellung würde multi.html auf
+    // /multi umleiten, und eine umgeleitete Seite kann der Service Worker nicht vorhalten.
+    "html_handling": "none"
+  },
+
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+
+  "vars": {
+    // Von diesen Seiten aus darf der Raum-Dienst außerdem benutzt werden.
+    "ALLOWED_ORIGINS": "https://ilianp.github.io"
+  },
+
+  // Je Internetanschluss und Minute. Eine Runde mit sechs wackeligen Handys bleibt weit darunter.
+  "ratelimits": [
+    { "name": "NEW_ROOMS", "namespace_id": "4720", "simple": { "limit": 10, "period": 60 } },
+    { "name": "CONNECTS", "namespace_id": "4721", "simple": { "limit": 120, "period": 60 } }
+  ],
+
+  "observability": { "enabled": true }
+}

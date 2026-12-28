@@ -25,8 +25,9 @@
  * Karte“.
  */
 
-import { GameError, viewerOf, legalActions } from './engine.js';
+import { GameError, viewerOf, legalActions, canSelectCard } from './engine.js';
 import { POWER_NAME } from './deck.js';
+import { MARK } from './recap.js';
 
 export const TABLE = 'table';
 
@@ -270,7 +271,20 @@ function selfFor(state, me, allow) {
     isViewer: viewerOf(state) === me,
     knowledge,
     can: legalActions(state, me),
+    selectable: selectableFor(state, me),
   };
+}
+
+/**
+ * Welche Karten auf dem Tisch dieser Spieler gerade antippen darf – auch
+ * fremde, für Spy und Swap. Ohne diese Liste müsste das Handy die Regeln
+ * nachbauen, und genau daran lief es vorher vorbei: Fremde Karten ließen sich
+ * dort gar nicht wählen. Verraten wird nichts, nur Plätze.
+ */
+function selectableFor(state, me) {
+  return state.players.flatMap((p) =>
+    p.hand.flatMap((_, slot) => (canSelectCard(state, me, p.id, slot) ? [{ owner: p.id, slot }] : [])),
+  );
 }
 
 /** Aus dem vollen Kartenverzeichnis nur die freigegebenen Karten kopieren. */
@@ -310,9 +324,37 @@ export function publicLog(state) {
   const out = [];
   for (const e of state.log ?? []) {
     const text = publicText(e, { name, slotList, show: value });
-    if (text) out.push({ n: e.n, round: e.round, type: e.type, actor: e.actor ?? null, text });
+    if (text) {
+      out.push({ n: e.n, round: e.round, type: e.type, actor: e.actor ?? null, text, marks: marksOf(e) });
+    }
   }
   return out;
+}
+
+/**
+ * Welche Plätze ein Eintrag betrifft – damit Tisch und Handy zeigen können,
+ * *wo* gerade etwas passiert ist. Hier steht nie mehr als im Text darüber:
+ * Plätze ja, Karten nein.
+ */
+function marksOf(e) {
+  const mark = (owner, slot, kind) => ({ owner, slot, kind });
+  switch (e.type) {
+    case 'swapDrawn':
+      return [mark(e.actor, e.slot, MARK.PLACE)];
+    case 'multiClaim':
+      return e.slots.map((slot) => mark(e.actor, slot, MARK.PLACE));
+    case 'multiResolve':
+      return e.hit ? [mark(e.actor, e.targetSlot, MARK.PLACE)] : [];
+    case 'initialPeek':
+    case 'powerPeek':
+      return [mark(e.actor, e.slot, MARK.LOOK)];
+    case 'powerSpy':
+      return [mark(e.owner, e.slot, MARK.LOOK)];
+    case 'powerSwap':
+      return [mark(e.own.owner, e.own.slot, MARK.SWAP), mark(e.target.owner, e.target.slot, MARK.SWAP)];
+    default:
+      return [];
+  }
 }
 
 function publicText(e, h) {

@@ -8,13 +8,18 @@
  */
 
 import { PHASE, legalActions, canSelectCard, viewerOf, landingSlot } from './engine.js';
-import { POWER, POWER_NAME, MAX_VALUE } from './deck.js';
-import { artFor, CARD_BACK } from './art.js';
-import { attachReveal, makeTimerRing } from './privacy.js';
+import { POWER } from './deck.js';
+import { artFor } from './art.js';
+import { HIDDEN, cardFaceHTML, cardMarkup, esc, holdToShow, hueFor } from './cards.js';
+import { closeModal, isPinned, showModal, toast } from './dialog.js';
+import { gameEndHTML, roundResultHTML } from './result.js';
+import { isChosen, isLanding } from './board.js';
 import { copyDebugState } from './debug.js';
 import { newEntries, latestSeq, scenesForAll } from './scenes.js';
 import { recapFor, MARK, RECAP } from './recap.js';
 import * as flight from './flight.js';
+
+export { closeModal, showModal, toast };
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,12 +54,8 @@ const el = {
   revealHand: $('reveal-hand'),
   revealHint: $('reveal-hint'),
   revealOk: $('reveal-ok'),
-  modal: $('modal'),
-  modalTitle: $('modal-title'),
   modalBody: $('modal-body'),
-  modalActions: $('modal-actions'),
   modalClose: $('modal-close'),
-  toast: $('toast'),
   debugBtn: $('btn-debug'),
 };
 
@@ -64,7 +65,6 @@ let detachers = [];
 let pinBuffer = '';
 let lastGateKey = '';
 let revealSeen = false;
-let toastTimer = 0;
 let lastSeq = 0;
 let lastPhase = null;
 /** Laufender Rückblick: {steps, step, beat, timer} – oder null. */
@@ -77,17 +77,6 @@ const settings = () => ({
 
 // ------------------------------------------------------------- Hilfsmittel
 
-function esc(text) {
-  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
-export function toast(message) {
-  el.toast.textContent = message;
-  el.toast.classList.remove('hidden');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 2600);
-}
-
 /** Engine-Aufrufe können Regelverstöße melden – die zeigen wir als Hinweis. */
 function guard(fn) {
   try {
@@ -95,48 +84,6 @@ function guard(fn) {
   } catch (err) {
     toast(err.message || 'Das geht gerade nicht.');
   }
-}
-
-/**
- * Farbton nach Kartenwert: niedrige Karten grün, hohe rot. Das ist kein
- * Schmuck, sondern eine Lesehilfe – in Cabo ist niedrig gut.
- */
-function hueFor(value) {
-  return Math.round((170 - (value / MAX_VALUE) * 175 + 360) % 360);
-}
-
-/**
- * Vorderseite: die Zahl steht wie bei einer Spielkarte zweimal über Eck,
- * damit sie das Motiv nicht verdeckt und aus jeder Blickrichtung lesbar
- * ist. Der Name der Kartenkraft liegt als Band im unteren Drittel.
- */
-function cardFaceHTML(card) {
-  const power = card.power ? `<span class="card-power">${POWER_NAME[card.power]}</span>` : '';
-  return (
-    `<span class="card-num card-num--tl">${card.value}</span>` +
-    `<span class="card-num card-num--br">${card.value}</span>${power}`
-  );
-}
-
-function cardMarkup(card, { faceUp, extra = '', classes = [], slotNo = null }) {
-  if (!card) {
-    return `<div class="card card--empty ${classes.join(' ')}" ${extra}></div>`;
-  }
-  const cls = ['card', faceUp ? 'card--up' : 'card--down', ...classes];
-  // Die Wertfarbe nur an offene Karten: An einer verdeckten hat sie nichts
-  // verloren, und im Rückblick kennt die Oberfläche den Wert gar nicht.
-  const styles = faceUp ? [`--hue:${hueFor(card.value)}`] : [];
-
-  const art = faceUp ? artFor(card.value) : CARD_BACK;
-  if (art) {
-    cls.push('card--art');
-    styles.push(`--art:url('${art}')`);
-  }
-
-  const label = slotNo != null ? `<span class="card-slot">${slotNo}</span>` : '';
-  return `<div class="${cls.join(' ')}" style="${styles.join(';')}" ${extra}>${
-    faceUp ? cardFaceHTML(card) : ''
-  }${label}</div>`;
 }
 
 // --------------------------------------------------------------- Auswahl
@@ -148,24 +95,6 @@ function cardMarkup(card, { faceUp, extra = '', classes = [], slotNo = null }) {
  */
 function isSelectable(s, owner, slot) {
   return canSelectCard(s, viewerOf(s), owner, slot);
-}
-
-function isChosen(s, owner, slot) {
-  if (s.phase === PHASE.MULTI) {
-    return owner === s.current && s.multi.slots.includes(slot);
-  }
-  const p = s.power;
-  if (!p) return false;
-  for (const key of ['own', 'target']) {
-    if (p[key] && p[key].owner === owner && p[key].slot === slot) return true;
-  }
-  return false;
-}
-
-/** Landet hier gleich die gezogene Karte, falls die Ansage stimmt? */
-function isLanding(s, owner, slot) {
-  if (s.phase !== PHASE.MULTI || owner !== s.current) return false;
-  return s.multi.slots.length >= 2 && landingSlot(s.multi.slots) === slot;
 }
 
 // -------------------------------------------------------------- Zeichnen
@@ -340,30 +269,7 @@ function renderCenter() {
 
 /** Macht eine verdeckte Karte im Tisch-Bereich per Halten sichtbar. */
 function attachCardReveal(node, card, ringHost) {
-  const ring = makeTimerRing();
-  (ringHost || node).append(ring.el);
-  const art = artFor(card.value);
-  const detach = attachReveal(node, {
-    settings,
-    onShow: () => {
-      node.classList.remove('card--down');
-      node.classList.add('card--up');
-      node.style.setProperty('--hue', hueFor(card.value));
-      if (art) {
-        node.classList.add('card--art');
-        node.style.setProperty('--art', `url('${art}')`);
-      }
-      node.insertAdjacentHTML('afterbegin', cardFaceHTML(card));
-    },
-    onHide: () => {
-      node.classList.add('card--down');
-      node.classList.remove('card--up');
-      if (art) node.classList.remove('card--art');
-      node.querySelectorAll('.card-num, .card-power').forEach((n) => n.remove());
-    },
-    onProgress: (f) => ring.set(f),
-  });
-  detachers.push(detach);
+  detachers.push(holdToShow(node, card, { settings, ringHost: ringHost || node }));
 }
 
 function describe() {
@@ -614,29 +520,6 @@ function renderLanding(s) {
 
 // ---------------------------------------------------------------- Dialoge
 
-export function showModal({ title, body, actions = [], closable = true }) {
-  el.modalTitle.textContent = title;
-  el.modalBody.innerHTML = body;
-  el.modalActions.innerHTML = '';
-  for (const a of actions) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn' + (a.kind ? ` btn--${a.kind}` : '');
-    btn.textContent = a.label;
-    btn.addEventListener('click', () => {
-      if (a.close !== false) closeModal();
-      a.run?.();
-    });
-    el.modalActions.append(btn);
-  }
-  el.modalClose.classList.toggle('hidden', !closable);
-  el.modal.classList.remove('hidden');
-}
-
-export function closeModal() {
-  el.modal.classList.add('hidden');
-}
-
 function confirmCabo() {
   showModal({
     title: 'Cabo rufen?',
@@ -648,89 +531,17 @@ function confirmCabo() {
   });
 }
 
-function handMarkup(hand) {
-  return `<div class="result-hand">${hand
-    .map((id) => cardMarkup(id == null ? null : game.card(id), { faceUp: true }))
-    .join('')}</div>`;
-}
-
-function roundResultBody() {
-  const s = game.state;
-  const r = s.roundResult;
-  const zeroed = s.players.filter((p) => r.points[p.id] === 0).map((p) => p.name);
-
-  let banner = '';
-  if (r.moon != null) {
-    banner = `<div class="banner">Shoot the Moon! <b>${esc(
-      s.players[r.moon].name,
-    )}</b> hatte zwei Zwölfen und beide Dreizehnen – 0 Punkte, alle anderen bekommen 50.</div>`;
-  } else if (r.caller == null) {
-    banner = `<div class="banner">${
-      r.reason === 'deckEmpty' ? 'Der Nachziehstapel war leer. ' : ''
-    }Ohne Cabo-Ruf bekommt die niedrigste Summe 0 Punkte: <b>${esc(zeroed.join(', '))}</b>.</div>`;
-  } else if (r.callerOk && r.winners.length > 1) {
-    const caller = esc(s.players[r.caller].name);
-    const others = r.winners.filter((id) => id !== r.caller).map((id) => s.players[id].name);
-    banner = `<div class="banner">Gleichstand: <b>${caller}</b> und <b>${esc(
-      others.join(', '),
-    )}</b> haben je ${r.sums[r.caller]}. Dann gewinnt, wer Cabo gerufen hat – 0 Punkte für <b>${caller}</b>, alle anderen zählen ihre Summe.</div>`;
-  } else if (r.callerOk) {
-    banner = `<div class="banner"><b>${esc(
-      s.players[r.caller].name,
-    )}</b> lag am niedrigsten – der Ruf sitzt, 0 Punkte.</div>`;
-  } else {
-    banner = `<div class="banner is-bad"><b>${esc(s.players[r.caller].name)}</b> hat sich verrufen: ${
-      r.sums[r.caller]
-    } + ${game.rules.caboPenalty} Strafpunkte. Die 0 geht an <b>${esc(zeroed.join(', '))}</b>.</div>`;
-  }
-
-  const rows = s.players
-    .map((p) => {
-      const cls = r.points[p.id] === 0 ? ' class="is-winner"' : '';
-      const reset = r.resets.includes(p.id)
-        ? ' <span class="muted">(Punktlandung → halbiert)</span>'
-        : '';
-      return `<tr${cls}>
-        <td>${esc(p.name)}${r.caller === p.id ? ' <span class="muted">· Cabo</span>' : ''}</td>
-        <td>${handMarkup(r.hands[p.id])}</td>
-        <td>${r.sums[p.id]}</td>
-        <td>+${r.points[p.id]}</td>
-        <td><b>${r.after[p.id]}</b>${reset}</td>
-      </tr>`;
-    })
-    .join('');
-
-  return `${banner}
-    <table class="result-table">
-      <thead><tr><th>Spieler</th><th>Blatt</th><th>Summe</th><th>Punkte</th><th>Gesamt</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>`;
-}
-
-function gameEndBody() {
-  const standings = game.standings();
-  const best = standings[0].score;
-  const rows = standings
-    .map(
-      (p, i) =>
-        `<tr${p.score === best ? ' class="is-winner"' : ''}><td>${i + 1}.</td><td>${esc(
-          p.name,
-        )}</td><td><b>${p.score}</b></td></tr>`,
-    )
-    .join('');
-  const champions = standings.filter((p) => p.score === best).map((p) => p.name);
-  return `<div class="banner">${
-    champions.length > 1 ? 'Gleichstand an der Spitze: ' : 'Gewonnen hat '
-  }<b>${esc(champions.join(', '))}</b> mit ${best} Punkten.</div>
-    <table class="result-table result-table--standings"><tbody>${rows}</tbody></table>`;
-}
-
 function renderEndScreens() {
   const s = game.state;
   if (s.phase === PHASE.ROUND_END) {
     showModal({
       title: `Runde ${s.round} – Abrechnung`,
-      body: roundResultBody(),
+      body: roundResultHTML({
+        players: s.players,
+        result: s.roundResult,
+        rules: game.rules,
+        card: (id) => game.card(id),
+      }),
       closable: false,
       actions: [
         {
@@ -743,7 +554,7 @@ function renderEndScreens() {
   } else if (s.phase === PHASE.GAME_END) {
     showModal({
       title: 'Spielende',
-      body: gameEndBody(),
+      body: gameEndHTML(s.players),
       closable: false,
       actions: [
         { label: 'Zur Einrichtung', run: () => hooks.onExit?.() },
@@ -829,9 +640,6 @@ function runAnimations() {
 }
 
 // -------------------------------------------------------------- Rückblick
-
-/** Eine Karte, von der nur feststeht, dass sie da liegt. */
-const HIDDEN = Object.freeze({});
 
 /**
  * Was gerade auf dem Tisch zu zeichnen ist.
@@ -1000,9 +808,7 @@ export function render() {
 
   const modalPhase = s.phase === PHASE.ROUND_END || s.phase === PHASE.GAME_END;
   if (modalPhase) renderEndScreens();
-  else if (!el.modal.classList.contains('hidden') && el.modalClose.classList.contains('hidden')) {
-    closeModal();
-  }
+  else if (isPinned()) closeModal();
 
   if (starting) {
     playBeat();

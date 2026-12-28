@@ -1,12 +1,13 @@
 /**
  * Service Worker – macht Cabo offline spielbar.
  *
- * Strategie: beim Installieren alles in den Cache legen, danach
- * "stale-while-revalidate": sofort aus dem Cache ausliefern und im
- * Hintergrund nach einer neueren Fassung schauen.
+ * Strategie: beim Installieren alles in den Cache legen. Seiten, Skripte und
+ * Stile kommen danach zuerst aus dem Netz, damit sie zusammenpassen; ohne
+ * Netz springt der Cache ein. Bilder kommen sofort aus dem Cache und werden
+ * im Hintergrund erneuert.
  */
 
-const VERSION = 'cabo-v12';
+const VERSION = 'cabo-v13';
 const ASSETS = [
   './',
   'index.html',
@@ -15,6 +16,9 @@ const ASSETS = [
   'css/multi.css',
   'js/app.js',
   'js/ui.js',
+  'js/cards.js',
+  'js/dialog.js',
+  'js/result.js',
   'js/engine.js',
   'js/deck.js',
   'js/rules.js',
@@ -26,6 +30,13 @@ const ASSETS = [
   'js/client.js',
   'js/transport.js',
   'js/multi.js',
+  'js/table.js',
+  'js/hand.js',
+  'js/board.js',
+  'js/room.js',
+  'js/room-protocol.js',
+  'js/qr.js',
+  'js/awake.js',
   'js/webrtc.js',
   'js/scenes.js',
   'js/recap.js',
@@ -58,9 +69,16 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/** Länger wartet niemand auf ein Skript, das schon im Cache liegt. */
+const PATIENCE = 3000;
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Der Raum-Dienst ist keine Datei des Spiels: Ob es ihn gerade gibt, weiß
+  // nur das Netz. Eine Antwort von gestern aus dem Cache wäre gelogen.
+  if (/^\/raum(\/|$)/.test(url.pathname)) return;
 
   // Seitenaufrufe zuerst aus dem Netz.
   //
@@ -93,6 +111,30 @@ self.addEventListener('fetch', (event) => {
           return fromCache().then((cached) => cached || response);
         })
         .catch(fromCache),
+    );
+    return;
+  }
+
+  // Skripte und Stile wie Seiten: zuerst aus dem Netz.
+  //
+  // Sie gehören zusammen. Käme die Seite neu und das Skript noch aus dem
+  // alten Cache, griffe das eine nach Knöpfen, die es im anderen nicht gibt,
+  // und der erste Aufruf nach einer neuen Fassung bliebe einfach stehen.
+  // Hängt das Netz nur, statt auszufallen, hilft nach kurzer Zeit der Cache.
+  if (/\.(js|css)$/.test(url.pathname)) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        const network = fetch(request).then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(VERSION).then((cache) => cache.put(request, copy));
+          }
+          return response.ok ? response : cached || response;
+        });
+        if (!cached) return network;
+        const late = new Promise((resolve) => setTimeout(() => resolve(cached), PATIENCE));
+        return Promise.race([network, late]).catch(() => cached);
+      }),
     );
     return;
   }
