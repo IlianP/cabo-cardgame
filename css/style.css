@@ -690,13 +690,26 @@ input.pin-input { flex: 0 0 96px; text-align: center; letter-spacing: .3em; }
   padding: 0;
 }
 .result-table--standings td:nth-child(2) { text-align: left; }
-/* Handy hochkant: das Blatt bleibt eine Reihe, statt sich zu stapeln. */
+/* Handy hochkant: das Blatt rückt unter den Namen. Nebeneinander passten
+   lange Namen, vier Karten und drei Zahlen nicht, und „Gesamt“ – die Zahl,
+   auf die alle schauen – rutschte rechts aus dem Bild. */
 @media (max-width: 480px) {
   .result-table { font-size: 14px; }
   .result-table th, .result-table td { padding: 8px 3px; }
   .result-table thead th { font-size: 10px; letter-spacing: 0; }
-  .result-hand { flex-wrap: nowrap; gap: 3px; }
-  .result-hand .card { --card-w: 22px; border-radius: 5px; }
+  .result-table:not(.result-table--standings),
+  .result-table:not(.result-table--standings) :is(thead, tbody) { display: block; }
+  .result-table:not(.result-table--standings) tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, clamp(42px, 13vw, 50px));
+    align-items: center; row-gap: 4px;
+    padding: 7px 0; border-bottom: 1px solid var(--line);
+  }
+  .result-table:not(.result-table--standings) :is(th, td) { padding: 0 3px; border: 0; }
+  .result-table:not(.result-table--standings) td:nth-child(2) { grid-area: 2 / 1; }
+  .result-table:not(.result-table--standings) td:nth-child(n + 3) { grid-row: 1 / span 2; }
+  .result-table:not(.result-table--standings) th:nth-child(2) { display: none; }
+  .result-hand { flex-wrap: nowrap; gap: 4px; justify-content: flex-start; }
+  .result-hand .card { --card-w: clamp(20px, 6.4vw, 24px); border-radius: 5px; }
   .result-hand .card-num--tl { font-size: 13px; }
 }
 .banner {
@@ -746,8 +759,12 @@ input.pin-input { flex: 0 0 96px; text-align: center; letter-spacing: .3em; }
   #actions { padding: 8px 12px calc(8px + var(--safe-b)); }
 
   /* Flacher Bildschirm: Karten, neue Reihe und „Weiter“ ohne Scrollen. */
-  .reveal-inner:has(.is-many) { gap: 8px; max-width: none; }
-  .reveal-inner:has(.is-many) .reveal-note { max-width: none; }
+  .overlay--reveal {
+    padding-top: calc(10px + var(--safe-t)); padding-bottom: calc(10px + var(--safe-b));
+  }
+  .reveal-inner { gap: 8px; max-width: none; }
+  .reveal-note { max-width: none; }
+  .reveal-cards .card { --card-w: clamp(76px, 29vh, 130px); }
   .reveal-cards.is-many .card { --card-w: 56px; }
   .landing { gap: 4px; }
   .landing .card { --card-w: 30px; }

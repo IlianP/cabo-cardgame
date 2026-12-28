@@ -375,6 +375,67 @@ test('Spy zeigt die fremde Karte nur dem Spion', () => {
   assertHandsSecret(playerView(s, victim), s, 'Spy');
 });
 
+test('Die Sicht sagt, welche Karten gerade antippbar sind – auch fremde', () => {
+  const game = newGame();
+  const s = game.state;
+  const slots = (id) =>
+    playerView(s, id).you.selectable.map(({ owner, slot }) => `${owner}/${slot}`);
+
+  // Startkarten: nur eigene, und die schon gesehene fällt weg.
+  game.confirmHandoff();
+  const first = s.peek.order[0];
+  game.selectCard(first, 1);
+  game.ackReveal();
+  assert.deepEqual(slots(first), [0, 2, 3].map((i) => `${first}/${i}`));
+  assert.deepEqual(slots((first + 1) % 3), [], 'wer nicht dran ist, tippt nichts an');
+
+  completeInitialPeeks(game);
+  const me = s.current;
+  assert.deepEqual(slots(me), [], 'vor dem Ziehen gibt es nichts zu wählen');
+
+  // Aus dem Stapel, nicht aus einer Hand: Die Reihen sollen voll bleiben.
+  const inDeck = (power) => s.deck.find((id) => s.cards[id].power === power);
+  stackDeck(game, inDeck(POWER.SPY));
+  game.drawFromDeck();
+  assert.deepEqual(slots(me), [0, 1, 2, 3].map((i) => `${me}/${i}`));
+  game.discardDrawn();
+  assert.ok(slots(me).length === 8 && slots(me).every((k) => !k.startsWith(`${me}/`)), 'Spy: nur fremde');
+  game.skipPower();
+
+  completeInitialPeeks(game); // bestätigt nur die Übergabe
+  const next = s.current;
+  stackDeck(game, inDeck(POWER.SWAP));
+  game.drawFromDeck();
+  game.discardDrawn();
+  assert.ok(slots(next).every((k) => k.startsWith(`${next}/`)), 'Swap, erster Schritt: eigene');
+  game.selectCard(next, 0);
+  assert.ok(slots(next).every((k) => !k.startsWith(`${next}/`)), 'Swap, zweiter Schritt: fremde');
+  assertAllViewsSecret(s, 'Auswahl beim Swap');
+});
+
+test('Markierte Plätze verraten nicht mehr als der Satz daneben', () => {
+  const game = newGame();
+  completeInitialPeeks(game);
+  const s = game.state;
+  const me = s.current;
+  const victim = (me + 1) % 3;
+
+  stackDeck(game, 'v9-0'); // Spy
+  game.drawFromDeck();
+  game.discardDrawn();
+  game.selectCard(victim, 2);
+  game.ackReveal();
+
+  const log = publicLog(s);
+  const spy = log.find((e) => e.type === 'powerSpy');
+  assert.deepEqual(spy.marks, [{ owner: victim, slot: 2, kind: 'look' }]);
+  const start = log.find((e) => e.type === 'initialPeek');
+  assert.equal(start.marks.length, 1);
+  assert.equal(start.marks[0].owner, start.actor);
+  assert.deepEqual(log.find((e) => e.type === 'discardDrawn').marks, [], 'kein Platz im Spiel');
+  assert.doesNotMatch(JSON.stringify(log), /v\d+-\d+/, 'Plätze ja, Karten nein');
+});
+
 test('Öffentliche Aufdeckung der Mehrfach-Ablage geht an alle', () => {
   const game = newGame(['Anna', 'Bea'], { multiDiscard: true });
   completeInitialPeeks(game);

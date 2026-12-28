@@ -1,101 +1,274 @@
 /**
- * Mehrere Fenster – ergänzt style.css.
+ * Mit Handys spielen – ergänzt style.css.
  *
- * Bewusst wenig: Rollenwahl, Platzwahl und Warteraum benutzen dieselben
- * Bausteine wie der Ein-Gerät-Modus (`.setup-inner`, `.panel`, `.btn`).
- * Eigene Regeln gibt es nur für das, was es dort nicht gibt: den
- * Warteraum, die kleine Nachbaranzeige auf der Hand und den Verlauf am
- * Tisch.
+ * Bewusst wenig: Karten, Knöpfe, Stapel, Aufdecken und Abrechnung sehen aus
+ * wie im Ein-Gerät-Modus. Eigene Regeln gibt es nur für das, was es dort
+ * nicht gibt: Warteraum mit Code, den Tisch ohne eigene Hand und die Hand
+ * ohne Tisch.
  */
 
-/* Der Hinweis, was dieser Modus (noch) nicht kann – sichtbar, nicht versteckt. */
+.small { font-size: 13px; }
+.setup-inner a { color: var(--gold); }
+
 .panel--warn {
   border-color: rgba(230, 184, 86, .45);
   background: rgba(230, 184, 86, .08);
 }
-.panel--warn p { font-size: 14px; line-height: 1.5; margin-top: 6px; }
-.panel--warn a { color: var(--gold); }
+.panel--warn p { font-size: 14px; line-height: 1.5; }
 
-.setup-actions--stack { flex-direction: column; }
+#notice { margin: 0; }
+
+.join-form { display: flex; gap: 10px; }
+.join-form input { text-transform: uppercase; letter-spacing: .12em; }
+.join-form input::placeholder { letter-spacing: .12em; }
+
+.btn--small { min-height: 40px; padding: 8px 14px; font-size: 14px; }
+
+/* Verbindung weg: schmaler Streifen über allem, auch über dem Aufdecken. */
+.line {
+  position: fixed; inset: 0 0 auto; z-index: 80;
+  padding: calc(8px + var(--safe-t)) 14px 8px;
+  background: #7a2a1f; color: #fff;
+  font-size: 14px; line-height: 1.35; text-align: center;
+}
 
 /* ------------------------------------------------------------ Platzwahl */
 
 .seat-list { display: flex; flex-direction: column; gap: 10px; }
+.seat-list:empty { display: none; }
 .seat-choice { width: 100%; text-align: left; }
-.seat-choice[data-taken] { opacity: .6; }
+.seat-choice[data-taken] { opacity: .65; }
 
 /* ------------------------------------------------------------ Warteraum */
 
 .lobby {
-  flex: 1;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 14px; padding: 24px; text-align: center;
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; align-items: center; justify-content: safe center;
+  gap: clamp(20px, 6vw, 72px);
+  padding: 20px;
 }
-.lobby-title { font-size: clamp(22px, 4vw, 30px); }
+.lobby-code { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.lobby-people { display: flex; flex-direction: column; gap: 14px; width: min(360px, 100%); }
+.lobby-title { font-size: clamp(24px, 4vw, 32px); }
 .lobby-step { max-width: 40ch; line-height: 1.5; color: var(--muted); }
 .lobby-step b { color: var(--cream); }
-.lobby-room { color: var(--muted); font-size: 15px; }
-.lobby-room b { color: var(--gold); }
 
-.lobby-seats { display: flex; flex-direction: column; gap: 8px; min-width: min(320px, 100%); }
+/* Weißer Grund mit Rand: Ohne ihn finden manche Kameras den Code nicht. */
+.qr { width: min(46vh, 42vw, 360px); border-radius: 14px; overflow: hidden; background: #fff; }
+.qr svg { display: block; width: 100%; height: auto; }
+.qr--dialog { width: min(300px, 70vw); margin: 0 auto 12px; }
+.code-line { font-size: 17px; color: var(--muted); text-align: center; }
+.code-line b { color: var(--gold); font-size: 26px; letter-spacing: .08em; margin-left: .3em; }
+
+.lobby-seats { display: flex; flex-direction: column; gap: 8px; }
 .lobby-seat {
   display: flex; align-items: center; gap: 10px;
-  padding: 10px 14px; border-radius: 12px;
+  padding: 12px 14px; border-radius: 12px;
   border: 1px solid var(--line); background: rgba(255, 255, 255, .04);
 }
-.lobby-seat > span:nth-child(2) { flex: 1; text-align: left; }
-.lobby-dot {
-  width: 10px; height: 10px; border-radius: 50%;
-  background: var(--muted); flex: none;
+.lobby-seat > span:nth-child(2) { flex: 1; font-weight: 600; }
+.lobby-dot { width: 12px; height: 12px; border-radius: 50%; background: rgba(247, 243, 232, .25); flex: none; }
+.lobby-seat.is-here { border-color: rgba(63, 160, 106, .8); background: rgba(63, 160, 106, .14); }
+.lobby-seat.is-here .lobby-dot { background: #5fd08f; }
+
+@media (orientation: portrait) {
+  .lobby { flex-direction: column; justify-content: safe center; }
+  .qr { width: min(40vh, 70vw, 380px); }
 }
-.lobby-seat.is-here { border-color: rgba(230, 184, 86, .5); }
-.lobby-seat.is-here .lobby-dot { background: var(--gold); }
+
+/* Punkte stehen am Namen. In einer eigenen Leiste oben liefen sie bei sechs
+   Spielern aus dem Bild. */
+/* Wird es eng, gibt der Name nach, nie die Zahl. */
+.who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat-score {
+  flex: none; padding: 1px 8px; border-radius: 999px;
+  background: rgba(0, 0, 0, .28); color: var(--cream);
+  font-size: .82em; font-weight: 600;
+}
+.mini-name .tag, .hud-mine .tag {
+  font-size: 10px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600;
+  padding: 2px 6px; border-radius: 5px; background: var(--red); color: #fff;
+}
+.tag--quiet { background: rgba(247, 243, 232, .18) !important; color: var(--cream) !important; }
 
 /* ---------------------------------------------------------------- Tisch */
 
-.table-main {
-  flex: 1; min-height: 0;
-  display: flex; flex-direction: column; gap: 12px;
-  padding: 12px;
+.table-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Wie groß eine Karte wird, ergibt sich aus dem Platz, den es wirklich gibt:
+   Breite je Spalte und Höhe je Reihe – was kleiner ausfällt, zählt. Zwischen
+   zwei Spielern auf dem großen und sechs auf dem kleinen Tablet liegt so viel,
+   dass feste Größen immer irgendwo Karten abschneiden.
+   Das Raster hat doppelt so viele Spalten wie Plätze in einer Reihe; so lässt
+   sich eine unvollständige letzte Reihe in die Mitte rücken. */
+.t-seats {
+  --cols: 2; --rows: 2;
+  container-type: size;
+  flex: 1 1 0; min-height: 0;
+  margin: 12px;
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(calc(var(--cols) * 2), max-content);
+  justify-content: center; align-content: center;
 }
-.table-main .opponents { justify-content: center; }
+.t-seats[data-players='2'] { --rows: 1; }
+.t-seats:is([data-players='5'], [data-players='6']) { --cols: 3; }
+.t-seats .seat {
+  --width: calc((100cqw - (var(--cols) - 1) * 14px) / var(--cols) - 30px - (var(--slots) - 1) * 6px);
+  --height: calc((100cqh - (var(--rows) - 1) * 14px) / var(--rows) - 62px);
+  --card-w: min(112px, var(--width) / var(--slots), var(--height) / 1.45);
+  grid-column: span 2;
+  padding: 10px 14px 14px; gap: 8px;
+}
+.t-seats[data-players='3'] .seat:nth-child(3) { grid-column: 2 / span 2; }
+.t-seats[data-players='5'] .seat:nth-child(4) { grid-column: 2 / span 2; }
+.t-seats .seat-name {
+  font-size: 17px; justify-content: center;
+  max-width: calc(var(--card-w) * var(--slots) + (var(--slots) - 1) * 6px);
+}
+
+@media (orientation: portrait) {
+  .t-seats { --cols: 1; --rows: 3; }
+  .t-seats[data-players='2'] { --rows: 2; }
+  .t-seats[data-players='4'] { --cols: 2; --rows: 2; }
+  .t-seats:is([data-players='5'], [data-players='6']) { --cols: 2; }
+  .t-seats[data-players='3'] .seat:nth-child(3) { grid-column: span 2; }
+  .t-seats[data-players='5'] .seat:nth-child(4) { grid-column: span 2; }
+  .t-seats[data-players='5'] .seat:nth-child(5) { grid-column: 2 / span 2; }
+}
+
+#t-piles {
+  --card-w: clamp(56px, min(9vw, 15vh), 124px);
+  flex: none; padding: 0 0 14px; gap: clamp(24px, 6vw, 72px);
+}
+#t-board .actions-bar { grid-column: 1 / -1; }
+
+/* Flaches Tablet: Die Stapel rücken neben die Plätze statt darunter. */
+@media (orientation: landscape) and (max-height: 640px) {
+  .table-main:not(.hidden) {
+    display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+  }
+  #t-piles { padding: 0 18px 0 6px; gap: 18px; align-self: center; }
+}
+
+.prompt--big { font-size: clamp(18px, 2.6vw, 26px); }
+.last-move {
+  min-height: 1.4em;
+  font-size: clamp(13px, 1.8vw, 17px); line-height: 1.4;
+  text-align: center; color: var(--muted);
+}
 
 /* Eine Karte, die der ganze Tisch kennt – deutlich markiert, damit niemand
    rätselt, warum sie offen liegt. */
 .card--open { outline: 2px solid rgba(230, 184, 86, .8); outline-offset: 2px; }
+.card--open.card--mark { outline-width: 3px; }
 
-.log {
-  max-height: 8.5rem; overflow-y: auto;
-  font-size: 13px; color: var(--muted); line-height: 1.55;
-}
-.log-line { padding: 1px 0; }
+/* Eben auf der Ablage gelandet. */
+.card--fresh { animation: fresh .5s cubic-bezier(.28, .72, .3, 1); }
+@keyframes fresh { from { transform: translateY(-46px) scale(1.18) rotate(-4deg); opacity: .2; } }
 
 /* ----------------------------------------------------------------- Hand */
 
+#screen-hand { transition: background .25s ease; }
+#screen-hand.is-mine { background: rgba(230, 184, 86, .1); }
+#screen-hand.is-mine .actions-bar { border-top-color: var(--gold); }
+
+.hud-who {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 700; color: var(--gold);
+}
+.hud-mine { margin-left: auto; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.hud-mine b { color: var(--cream); font-size: 16px; }
+
 .hand-main {
   flex: 1; min-height: 0;
-  display: flex; flex-direction: column; gap: 12px;
-  padding: 12px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  padding: 10px 12px;
 }
-.hand-table { display: flex; flex-direction: column; gap: 6px; }
 
+/* Bis drei Mitspieler: je eine Zeile, Name links, Karten rechts. */
+.hand-others { display: grid; gap: 6px; min-height: 0; overflow-y: auto; }
 .mini-seat {
-  display: flex; align-items: center; gap: 10px;
-  padding: 7px 12px; border-radius: 10px;
-  background: rgba(255, 255, 255, .04);
-  font-size: 14px;
+  --card-w: 34px;
+  display: flex; align-items: center; justify-content: space-between; gap: 4px 10px;
+  padding: 6px 10px; border-radius: 12px;
+  border: 1px solid transparent;
+  background: rgba(0, 0, 0, .2);
 }
-.mini-seat.is-turn { background: rgba(230, 184, 86, .16); }
-.mini-seat > span:first-child { flex: 1; }
-.mini-state { font-size: 12px; }
-
-.mini-cards { display: flex; gap: 4px; }
-.pip {
-  width: 11px; height: 15px; border-radius: 3px;
-  background: rgba(247, 243, 232, .35); display: inline-block;
+.mini-seat.is-turn { border-color: rgba(230, 184, 86, .6); }
+.mini-name {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 6px;
+  font-size: 15px; font-weight: 600;
 }
-.pip--open { background: var(--gold); }
-.pip--gone { background: transparent; border: 1px dashed rgba(247, 243, 232, .25); }
+.mini-seat .seat-hand { gap: 7px; }
+.mini-seat .card { border-radius: 6px; }
 
+/* Ab vier: zwei Spalten, Name über den Karten. */
+.hand-others:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hand-others:has(> :nth-child(4)) .mini-seat {
+  --card-w: min(38px, calc((50vw - 50px) / 4));
+  flex-direction: column; align-items: stretch;
+  padding: 5px 9px 7px;
+}
+.hand-others:has(> :nth-child(4)) .mini-name { flex: none; font-size: 14px; }
+.hand-others:has(> :nth-child(4)) .seat-hand { gap: 5px; }
+
+/* Muss eine fremde Karte gewählt werden, wird sie groß genug für den Daumen. */
+.hand-others:has(.card--target):not(:has(> :nth-child(4))) .mini-seat { --card-w: 42px; }
+
+.hand-middle { display: flex; align-items: center; justify-content: center; gap: clamp(18px, 7vw, 40px); }
+.hand-middle .center { flex: none; gap: clamp(18px, 7vw, 40px); --card-w: 62px; }
+.hand-middle .drawn-area { --card-w: 74px; }
+.hand-middle .pile:disabled { opacity: 1; }
 .hand-main .me { flex: none; }
-.hand-main .seat-hand { flex-wrap: wrap; }
+.hand-main .me .seat-hand { gap: 9px; }
+.hand-main .me .card { --card-w: min(86px, calc((100vw - 24px - 27px) / 4)); }
+#screen-hand .last-move { font-size: 14px; min-height: 0; }
+#screen-hand .last-move:empty { display: none; }
+
+/* Niedrige Handys: alles rückt zusammen, bevor etwas scrollt. Steht eine
+   fremde Karte zur Wahl, machen die Stapel Platz – die braucht dann niemand. */
+@media (max-height: 700px) {
+  .hand-main { gap: 6px; padding: 8px 12px; }
+  .hand-middle .center { --card-w: 48px; }
+  .hand-middle .drawn-area { --card-w: 54px; }
+  .hand-others:not(:has(.card--target)) .mini-seat { --card-w: 27px; padding-block: 4px; }
+  .hand-others:has(> :nth-child(4)):not(:has(.card--target)) .mini-seat {
+    --card-w: min(calc((50vw - 50px) / 4), 3.3vh);
+    padding-block: 3px 4px;
+  }
+  .hand-others:has(> :nth-child(4)):not(:has(.card--target)) .mini-name { font-size: 13px; }
+  .hand-main:has(.hand-others .card--target) .hand-middle { display: none; }
+  #screen-hand .actions-bar { padding-top: 8px; gap: 8px; }
+  #screen-hand .btn { min-height: 46px; padding: 8px 12px; }
+}
+/* Sehr kleine Handys mit vielen Mitspielern: Karten der anderen nur, wenn
+   man sie braucht. */
+@media (orientation: portrait) and (max-height: 600px) {
+  .hand-others:has(> :nth-child(4)):not(:has(.card--target)) .seat-hand { display: none; }
+}
+
+/* Handy quer: links die anderen, rechts die eigene Hand. */
+@media (orientation: landscape) and (max-height: 560px) {
+  #screen-hand .hand-main {
+    display: grid; grid-template: auto auto / minmax(0, 1fr) auto;
+    align-items: center; align-content: space-evenly; gap: 6px 18px;
+  }
+  .hand-main .hand-others { grid-row: 1 / span 2; max-height: 100%; }
+  .hand-main .me { grid-column: 2; }
+  .hand-main .hand-middle, .hand-main .hand-middle .center { gap: 14px; }
+  .hand-main .drawn-caption { max-width: 13ch; }
+  .hand-main .me .card { --card-w: 62px; }
+  .hand-main .hand-others .mini-seat { --card-w: min(42px, 10vh) !important; }
+  .hand-main .hand-others:has(> :nth-child(4)) .mini-seat { --card-w: min(38px, 9.4vh) !important; }
+  .hand-main .hand-others .seat-hand { justify-content: flex-start; }
+
+  /* Satz links, Knöpfe rechts: eine Zeile statt drei. */
+  #screen-hand .actions-bar {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    gap: 2px 16px; padding: 6px 12px calc(6px + var(--safe-b));
+  }
+  #screen-hand .actions-bar .prompt, #screen-hand .actions-bar .last-move { text-align: left; }
+  #screen-hand .actions-bar .buttons { grid-area: 1 / 2 / span 2; flex-wrap: nowrap; }
+  #screen-hand .btn { min-height: 44px; padding: 8px 14px; min-width: 0; }
+}

@@ -20,13 +20,12 @@
  *   MemoryTransport            alles in einem Prozess – für Tests
  *   BroadcastChannelTransport  mehrere Tabs auf demselben Gerät
  *
- * Was noch fehlt, ist der Adapter, der über echte Geräte hinweg
- * funktioniert (WebRTC mit dem Tablet als Gastgeber, siehe Issue #1).
- * Er passt hinter dieselbe Schnittstelle.
+ * Über Gerätegrenzen hinweg verbindet der Raum-Dienst (`room.js`). Dahinter
+ * steckt ein WebSocket, die Schnittstelle ist dieselbe.
  */
 
 /** Kleinster gemeinsamer Nenner: Zuhörer verwalten. */
-class Listeners {
+export class Listeners {
   constructor() {
     this.message = new Set();
     this.join = new Set();
@@ -119,11 +118,9 @@ export class MemoryHub {
  * Verbindung über `BroadcastChannel`: mehrere Tabs oder Fenster auf
  * demselben Gerät.
  *
- * Damit ist der Mehrgeräte-Modus schon jetzt vorführbar – Tisch in einem
- * Tab, jede Hand in einem weiteren – und die Gastgeber-Schicht ist an
- * einem echten Transport erprobt, nicht nur an einer Attrappe. Über
- * Gerätegrenzen hinweg trägt das ausdrücklich *nicht*; dafür braucht es
- * den WebRTC-Adapter.
+ * Der Rückfall, wenn kein Raum-Dienst erreichbar ist: Tisch in einem Tab,
+ * jede Hand in einem weiteren. Über Gerätegrenzen hinweg trägt das
+ * ausdrücklich *nicht*; dafür ist `room.js` da.
  */
 export class BroadcastChannelTransport {
   /**

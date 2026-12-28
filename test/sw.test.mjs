@@ -62,6 +62,7 @@ function loadServiceWorker({ network, cached = {} }) {
     },
     fetch: (request) => network(request),
     URL,
+    setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 20)), // niemand will 3 s warten
   };
   vm.runInNewContext(SOURCE, sandbox);
 
@@ -77,6 +78,18 @@ function loadServiceWorker({ network, cached = {} }) {
     return result;
   }
 
+  /** Eine Datei laden, wie es die Seite tut. `undefined`: Er hält sich heraus. */
+  async function load(path) {
+    let answer;
+    handlers.fetch({
+      request: { method: 'GET', mode: 'cors', url: key(path) },
+      respondWith: (promise) => (answer = promise),
+    });
+    const result = await answer;
+    await new Promise((r) => setImmediate(r));
+    return result;
+  }
+
   /** Installation durchspielen; liefert die Liste, die vorab in den Cache geht. */
   async function install() {
     let done;
@@ -85,7 +98,7 @@ function loadServiceWorker({ network, cached = {} }) {
     return precached;
   }
 
-  return { navigate, install, store, key };
+  return { navigate, load, install, store, key };
 }
 
 const GAME = response(200, 'das Spiel');
@@ -152,6 +165,52 @@ test('Eine Weiterleitung wird durchgereicht, nicht ersetzt und nicht gecacht', a
   const shown = await sw.navigate('./');
   assert.equal(shown.type, 'opaqueredirect', 'der Browser folgt ihr selbst');
   assert.equal(sw.store.get(sw.key('./')).body, 'das Spiel');
+});
+
+// --------------------------------------------------- Skripte, Stile, Bilder
+
+const OLD = response(200, 'alt');
+
+test('Skripte und Stile kommen wie die Seite zuerst aus dem Netz', async () => {
+  for (const path of ['js/multi.js', 'css/multi.css']) {
+    const sw = loadServiceWorker({
+      network: async () => response(200, 'neu'),
+      cached: { [path]: OLD },
+    });
+    assert.equal((await sw.load(path)).body, 'neu', 'sonst passt es nicht zur neuen Seite');
+    assert.equal(sw.store.get(sw.key(path)).body, 'neu');
+  }
+});
+
+test('Ohne Netz, bei Fehlern und bei hängendem Netz hilft der Cache', async () => {
+  const troubles = {
+    'kein Netz': async () => {
+      throw new TypeError('Failed to fetch');
+    },
+    Serverfehler: async () => response(503, 'Wartungsarbeiten'),
+    'hängt nur': () => new Promise(() => {}),
+  };
+  for (const [name, network] of Object.entries(troubles)) {
+    const sw = loadServiceWorker({ network, cached: { 'js/app.js': OLD } });
+    assert.equal((await sw.load('js/app.js')).body, 'alt', name);
+    assert.equal(sw.store.get(sw.key('js/app.js')).body, 'alt', `${name}: Cache unverändert`);
+  }
+});
+
+test('Bilder kommen sofort aus dem Cache und werden nebenher erneuert', async () => {
+  const sw = loadServiceWorker({
+    network: async () => response(200, 'neu'),
+    cached: { 'art/07.webp': OLD },
+  });
+  assert.equal((await sw.load('art/07.webp')).body, 'alt');
+  assert.equal(sw.store.get(sw.key('art/07.webp')).body, 'neu');
+});
+
+test('Aus dem Raum-Dienst hält sich der Service Worker heraus', async () => {
+  const sw = loadServiceWorker({ network: async () => response(200, 'da') });
+  assert.equal(await sw.load('/raum/status'), undefined);
+  assert.equal(await sw.load('/raum/K7PM4X'), undefined);
+  assert.equal(sw.store.size, 0);
 });
 
 // ------------------------------------------------------- Offline-Liste

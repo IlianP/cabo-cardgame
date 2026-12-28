@@ -2,6 +2,9 @@ node_modules/
 .DS_Store
 *.log
 
+# Zwischenablage von wrangler (lokaler Raum-Dienst)
+.wrangler/
+
 # Originale der Bildgenerierung (je ~5 MB). Bleiben lokal liegen, damit ein
 # erneutes Umrechnen nichts kostet – gehören aber nicht ins Repository.
 tools/.art-cache/

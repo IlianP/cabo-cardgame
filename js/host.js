@@ -50,14 +50,27 @@ const ACTIONS = {
   selectCard: (game, args, playerId) => game.selectCard(args[0] ?? playerId, args[1]),
 };
 
+/**
+ * So viele Verlaufseinträge reisen mit. Angezeigt werden die letzten paar;
+ * den ganzen Abend bei jedem Zug an jedes Handy zu schicken, wäre Ballast.
+ */
+const LOG_TAIL = 24;
+
 export class CaboHost {
   /**
    * @param {CaboGame} game
-   * @param {{transport?: object, onChange?: (state) => void}} options
+   * @param {object} options
+   * @param {object} [options.transport]
+   * @param {object[]} [options.transports]
+   * @param {(state) => void} [options.onChange]
+   * @param {boolean} [options.ownDevices]  jeder hat sein eigenes Gerät –
+   *   dann gibt es nichts zu übergeben (siehe `_skipHandoff`)
    */
-  constructor(game, { transport = null, transports = [], onChange = null } = {}) {
+  constructor(game, { transport = null, transports = [], onChange = null, ownDevices = false } = {}) {
     this.game = game;
     this.onChange = onChange;
+    this.ownDevices = ownDevices;
+    this._skipHandoff();
     this.devices = new Map(); // deviceId -> { audience, link }
     this.links = new Map(); // deviceId -> Transport, über den es zuletzt sprach
     this.transports = [];
@@ -90,6 +103,26 @@ export class CaboHost {
     this.transports = [];
   }
 
+  /** Neue Partie am selben Tisch: Die Geräte behalten ihre Plätze. */
+  restart(game) {
+    this.game = game;
+    this._skipHandoff();
+    this.onChange?.(game.state);
+    this.broadcast();
+  }
+
+  /**
+   * Die Übergabe überspringen.
+   *
+   * Der Sperrbildschirm „Gerät weitergeben an Bea“ gehört zum einen Tablet,
+   * das reihum wandert. Hat jeder sein eigenes Handy, wäre er ein Knopf ohne
+   * Sinn vor jedem Zug. Die Engine kennt den Unterschied nicht und soll es
+   * auch nicht – also bestätigt der Gastgeber die Übergabe selbst.
+   */
+  _skipHandoff() {
+    if (this.ownDevices && this.game.state.phase === PHASE.HANDOFF) this.game.confirmHandoff();
+  }
+
   // ------------------------------------------------------------- Geräte
 
   /**
@@ -103,7 +136,11 @@ export class CaboHost {
       const known = this.game.state.players.some((p) => p.id === audience);
       if (!known) throw new GameError(`Diesen Platz gibt es nicht: ${audience}`);
       for (const [other, info] of this.devices) {
-        if (other !== deviceId && info.audience === audience) this.devices.delete(other);
+        if (other === deviceId || info.audience !== audience) continue;
+        // Bescheid sagen, sonst zeigt das alte Handy still den alten Stand
+        // und wundert sich beim nächsten Tipp.
+        this.send(other, { type: 'replaced' });
+        this.devices.delete(other);
       }
     }
     this.devices.set(deviceId, { audience, link: link ?? this.devices.get(deviceId)?.link ?? null });
@@ -133,7 +170,9 @@ export class CaboHost {
 
   /** Sicht samt Geräteliste – die kennt nur der Gastgeber. */
   viewFor(audience) {
-    return viewFor(this.game.state, audience, { connected: this.connectedSeats() });
+    const view = viewFor(this.game.state, audience, { connected: this.connectedSeats() });
+    view.log = view.log.slice(-LOG_TAIL);
+    return view;
   }
 
   // --------------------------------------------------------- Nachrichten
@@ -161,6 +200,8 @@ export class CaboHost {
           id: p.id,
           name: p.name,
           taken: taken.has(p.id),
+          // Nach dem Neuladen gilt der Platz noch als belegt – durch ihn selbst.
+          yours: this.devices.get(deviceId)?.audience === p.id,
         })),
       });
     }
@@ -219,6 +260,7 @@ export class CaboHost {
       return this.send(deviceId, { type: 'error', message: err.message, seq });
     }
 
+    this._skipHandoff();
     this.onChange?.(this.game.state);
     this.broadcast(seq, deviceId);
   }
@@ -255,6 +297,11 @@ export class CaboHost {
         seq: deviceId === origin ? seq : null,
       });
     }
+  }
+
+  /** Eine Mitteilung an alle, etwa dass die Partie beendet ist. */
+  tell(message) {
+    for (const deviceId of this.devices.keys()) this.send(deviceId, message);
   }
 
   sendView(deviceId, audience, extra = {}) {

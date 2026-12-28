@@ -1,0 +1,12 @@
+# Was `wrangler deploy` nicht mit ausliefert (Schreibweise wie .gitignore).
+# Umgekehrt gedacht: erst alles weg, dann freigeben, was zum Spiel gehört –
+# so landet eine neue Datei nie aus Versehen im Netz.
+/*
+!/index.html
+!/multi.html
+!/manifest.webmanifest
+!/sw.js
+!/css
+!/js
+!/art
+!/icons

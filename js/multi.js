@@ -1,57 +1,54 @@
 /**
- * Mehrgeräte-Oberfläche.
+ * Einstieg in das Spiel mit mehreren Geräten.
  *
- * Zwei Rollen, eine Datei: Der **Tisch** eröffnet die Partie und hält den
- * Gastgeber (`host.js`), jede **Hand** verbindet sich als Gerät
- * (`client.js`). Beide zeichnen ausschließlich aus der Sicht, die vom
- * Gastgeber kommt – kein Bildschirm hier greift auf den Spielzustand zu.
+ *   multi.html              am Tablet: Tisch eröffnen oder fortsetzen
+ *   multi.html#r=K7PM4X     am Handy: gleich in diesen Raum – das steht im QR-Code
  *
- * Das ist der Unterschied zum Ein-Gerät-Modus, und er ist wichtiger als er
- * aussieht: Die Hand *kann* fremde Karten nicht anzeigen, weil sie sie nie
- * bekommen hat. Sichtschutz ist hier keine Frage der Bedienung mehr,
- * sondern eine Eigenschaft der Verbindung.
- *
- * Diese Fassung ist bewusst schlicht gehalten – sie zeigt, dass die
- * Aufteilung trägt, und ersetzt noch nicht die ausgearbeitete Oberfläche
- * des Ein-Gerät-Modus.
+ * Diese Datei entscheidet nur, welche Rolle das Gerät bekommt und woran es
+ * hängt. Was dann auf dem Bildschirm steht, machen `table.js` und `hand.js`.
  */
 
 import { CaboGame } from './engine.js';
 import { DEFAULT_RULES } from './rules.js';
-import { CaboHost } from './host.js';
-import { CaboClient } from './client.js';
-import { BroadcastChannelTransport, loopback } from './transport.js';
-import { TABLE } from './view.js';
-import { artFor, CARD_BACK } from './art.js';
-import { POWER_NAME, MAX_VALUE } from './deck.js';
-import { attachReveal } from './privacy.js';
+import { BroadcastChannelTransport } from './transport.js';
+import { LINE, RoomTransport, findService, openRoom } from './room.js';
+import { formatCode, normalizeCode } from './room-protocol.js';
+import { esc } from './cards.js';
+import { closeModal, showModal, toast } from './dialog.js';
+import {
+  ackTable,
+  closeTable,
+  forgetTable,
+  openTable,
+  savedTable,
+  showCode,
+  showTableMenu,
+  startAnyway,
+  wakeTable,
+} from './table.js';
+import { ackHand, closeHand, openHand, rememberedHand, wakeHand, wireHand } from './hand.js';
 
 const $ = (id) => document.getElementById(id);
+
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 6;
 const STORE = 'cabo.multi.v1';
+const STORE_SETTINGS = 'cabo.settings.v2'; // Regeln und Namen aus dem Ein-Gerät-Modus
+
+/**
+ * Wo es einen Raum-Dienst gibt. Kommt die Seite von Cloudflare, steckt er
+ * unter derselben Adresse; die zweite braucht nur, wer sie von GitHub Pages
+ * lädt. Zieht der Dienst um, ist das die eine Stelle dafür.
+ */
+const SERVICES = [location.origin, 'https://cabo.ilianos1.workers.dev'];
+
+/** Ohne Dienst: alle Fenster dieses Browsers treffen sich unter diesem Namen. */
+const LOCAL_ROOM = 'tisch';
 
 let seats = [{ name: '' }, { name: '' }, { name: '' }];
-let host = null;
-let client = null;
-let revealSeen = false;
-let lobbyDismissed = false;
-
-// ------------------------------------------------------------ Werkzeuge
-
-const esc = (text) =>
-  String(text ?? '').replace(
-    /[&<>"]/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
-  );
-
-function toast(message) {
-  const node = $('toast');
-  node.textContent = message;
-  node.classList.remove('hidden');
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => node.classList.add('hidden'), 2600);
-}
+let rules = { ...DEFAULT_RULES };
+let role = null; // 'table' | 'hand' | null
+let service = findService(SERVICES);
 
 function show(screen) {
   for (const id of ['screen-role', 'screen-seat', 'screen-table', 'screen-hand']) {
@@ -59,69 +56,28 @@ function show(screen) {
   }
 }
 
-const hueFor = (value) => Math.round((170 - (value / MAX_VALUE) * 175 + 360) % 360);
+// ----------------------------------------------------------- Einrichtung
 
-/** Vorderseite wie im Ein-Gerät-Modus: Zahl über Eck, Kraft als Band. */
-function cardFaceHTML(card) {
-  const power = card.power ? `<span class="card-power">${POWER_NAME[card.power]}</span>` : '';
-  return (
-    `<span class="card-num card-num--tl">${card.value}</span>` +
-    `<span class="card-num card-num--br">${card.value}</span>${power}`
-  );
-}
-
-/**
- * Eine Karte zeichnen. `card` ist entweder ein Kartenobjekt aus
- * `view.cards` oder null – und null heißt hier wirklich „ich weiß es
- * nicht“, nicht „verstecke es“.
- */
-function cardHTML(card, { classes = [], label = '', empty = false } = {}) {
-  if (empty) return `<div class="card card--empty ${classes.join(' ')}"></div>`;
-  const cls = ['card', card ? 'card--up' : 'card--down', ...classes];
-  const styles = [`--hue:${hueFor(card?.value ?? 0)}`];
-  const art = card ? artFor(card.value) : CARD_BACK;
-  if (art) {
-    cls.push('card--art');
-    styles.push(`--art:url('${art}')`);
-  }
-  const slot = label ? `<span class="card-slot">${label}</span>` : '';
-  return `<div class="${cls.join(' ')}" style="${styles.join(';')}">${
-    card ? cardFaceHTML(card) : ''
-  }${slot}</div>`;
-}
-
-/** Karte umdrehen, ohne den Knoten neu zu bauen (der Halte-Griff bleibt dran). */
-function faceUp(node, card) {
-  if (!card) return;
-  node.innerHTML = cardFaceHTML(card);
-  node.style.setProperty('--hue', hueFor(card.value));
-  node.style.setProperty('--art', `url('${artFor(card.value)}')`);
-  node.classList.add('card--up');
-  node.classList.remove('card--down');
-}
-
-function faceDown(node) {
-  node.innerHTML = '';
-  node.style.setProperty('--art', `url('${CARD_BACK}')`);
-  node.classList.remove('card--up');
-  node.classList.add('card--down');
-}
-
-// --------------------------------------------------------- Einrichtung
-
-function loadSeats() {
+function read(key) {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE) || 'null');
-    if (raw?.seats?.length >= MIN_PLAYERS) seats = raw.seats;
-    if (raw?.room) $('room').value = raw.room;
+    return JSON.parse(localStorage.getItem(key) || 'null');
   } catch {
-    /* egal */
+    return null; // kaputt oder gesperrt: dann eben Voreinstellungen
   }
+}
+
+/** Namen von hier, sonst aus dem Ein-Gerät-Modus. Regeln immer von dort. */
+function loadSetup() {
+  const single = read(STORE_SETTINGS);
+  const names = [read(STORE)?.seats, single?.seats].find((s) => s?.length >= MIN_PLAYERS);
+  if (names) seats = names.slice(0, MAX_PLAYERS).map(({ name }) => ({ name: String(name ?? '') }));
+  // Eine PIN sichert die Übergabe – und die gibt es hier nicht.
+  rules = { ...DEFAULT_RULES, ...single?.rules, usePins: false };
 }
 
 function saveSeats() {
   try {
-    localStorage.setItem(STORE, JSON.stringify({ seats, room: $('room').value }));
+    localStorage.setItem(STORE, JSON.stringify({ seats }));
   } catch {
     /* privater Modus */
   }
@@ -132,384 +88,209 @@ function renderPlayerList() {
     .map(
       (seat, i) => `<div class="player-row">
         <span class="seat-no">${i + 1}</span>
-        <input type="text" data-name="${i}" value="${esc(seat.name)}"
+        <input type="text" data-name="${i}" value="${esc(seat.name)}" aria-label="Name von Spieler ${i + 1}"
                placeholder="Spieler ${i + 1}" maxlength="14" autocomplete="off">
       </div>`,
     )
     .join('');
-  $('player-list')
-    .querySelectorAll('[data-name]')
-    .forEach((input) =>
-      input.addEventListener('input', () => {
-        seats[Number(input.dataset.name)].name = input.value;
-        saveSeats();
-      }),
-    );
   $('btn-add-player').disabled = seats.length >= MAX_PLAYERS;
   $('btn-remove-player').disabled = seats.length <= MIN_PLAYERS;
 }
 
-// ---------------------------------------------------------------- Tisch
+function renderRole() {
+  renderPlayerList();
+  $('rules-line').textContent =
+    `Regeln wie im Spiel auf einem Gerät: Mehrfach-Ablage ${rules.multiDiscard ? 'an' : 'aus'}, ` +
+    `${rules.caboPenalty} Strafpunkte, Ende über ${rules.targetScore}.`;
 
-function startAsTable() {
-  const room = $('room').value.trim() || 'tisch';
-  $('t-room').textContent = room;
-  const players = seats.map((s, i) => ({ name: s.name.trim() || `Spieler ${i + 1}` }));
-  const game = new CaboGame({ players, rules: { ...DEFAULT_RULES } });
+  const saved = savedTable();
+  $('resume-box').classList.toggle('hidden', !saved);
+  if (saved) {
+    $('resume-info').textContent = `Runde ${saved.state.round} · ${saved.state.players
+      .map((p) => `${p.name} ${p.score}`)
+      .join(' · ')}`;
+  }
+}
 
-  // Der Tisch ist selbst nur ein Gerät: Er zeichnet aus derselben
-  // beschnittenen Sicht wie jedes Handy und greift nie in den Spielzustand.
-  // Weil er im selben Fenster wie der Gastgeber sitzt, läuft das über eine
-  // Direktverbindung – ein BroadcastChannel stellt nicht an sich selbst zu.
-  const local = loopback('tisch-gerät');
-  host = new CaboHost(game, {
-    transports: [new BroadcastChannelTransport(room, 'host'), local.host],
+/** Zurück zum Anfang, auf Wunsch mit einer Erklärung, warum. */
+function home(message = '') {
+  role = null;
+  history.replaceState(null, '', location.pathname + location.search);
+  $('notice').textContent = message;
+  $('notice').classList.toggle('hidden', !message);
+  renderRole();
+  show('screen-role');
+}
+
+// ------------------------------------------------------------------ Tisch
+
+const joinLink = (code) => new URL(`multi.html#r=${code}`, location.href).href;
+
+/** Auf den ersten Bescheid einer Leitung warten: offen, abgerissen oder vorbei. */
+function firstNews(line) {
+  return new Promise((resolve) => {
+    let off = null;
+    let done = false;
+    off = line.onStatus(({ state }) => {
+      if (state === LINE.OPENING || done) return;
+      done = true;
+      off?.();
+      resolve(state);
+    });
+    if (done) off();
   });
-  client = new CaboClient(local.device, { onView: renderTable, onError: toast });
-  client.join(TABLE);
+}
+
+const hostLine = (at, { code, key }) =>
+  new RoomTransport({ service: at, code, hello: { hello: 'host', key } });
+
+/** Knopf sperren, solange etwas unterwegs ist – sonst entstehen zwei Räume. */
+async function busy(button, work) {
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await work();
+  } catch (err) {
+    toast(err.message || 'Das hat nicht geklappt.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function startTable() {
+  const at = await service;
+  if (!at) return offerLocal(() => runTable(newGame(), localRoom()));
+  const { code, key } = await openRoom(at);
+  runTable(newGame(), { code, key, link: joinLink(code), line: hostLine(at, { code, key }) });
+}
+
+function newGame() {
+  const players = seats.map((s, i) => ({ name: s.name.trim() || `Spieler ${i + 1}` }));
   saveSeats();
+  return new CaboGame({ players, rules: { ...rules } });
+}
+
+const localRoom = () => ({ link: null, line: new BroadcastChannelTransport(LOCAL_ROOM, 'host') });
+
+function runTable(game, room, resumed = false) {
+  role = 'table';
+  closeModal();
   show('screen-table');
+  openTable({ game, room, resumed, onExit: () => home() });
 }
 
 /**
- * Warteraum. Die Partie läuft in der Engine zwar schon, aber solange kein
- * Handy an einem Platz sitzt, kann dort niemand etwas tun – ein Tisch, der
- * „Anna ist dran“ anzeigt, während Anna kein Fenster hat, sieht kaputt aus.
- * Also: erst zeigen, worauf gewartet wird.
+ * Weiterspielen, wo es aufgehört hat – am besten im selben Raum, dann merken
+ * die Handys nur eine kurze Pause. Gibt es ihn nicht mehr, kommt ein neuer,
+ * und der Warteraum zeigt den neuen Code.
  */
-function renderLobby(view) {
-  const waiting = view.waitingFor ?? [];
-  const done = waiting.length === 0;
-  $('t-lobby').classList.toggle('hidden', done || lobbyDismissed);
-  $('t-board').classList.toggle('hidden', !done && !lobbyDismissed);
-  if (done || lobbyDismissed) return;
+async function resumeTable() {
+  const saved = savedTable();
+  if (!saved) return renderRole();
+  const game = CaboGame.fromJSON(saved.state);
+  const at = await service;
+  if (!at) return offerLocal(() => runTable(game, localRoom(), saved.started));
 
-  $('t-lobby-seats').innerHTML = view.players
-    .map(
-      (p) => `<div class="lobby-seat ${p.connected ? 'is-here' : ''}">
-        <span class="lobby-dot" aria-hidden="true"></span>
-        <span>${esc(p.name)}</span>
-        <span class="muted">${p.connected ? 'bereit' : 'wartet …'}</span>
-      </div>`,
-    )
-    .join('');
-  // Anfangen darf man auch unvollständig – dann fehlt eben ein Platz.
-  $('btn-lobby-go').classList.toggle('hidden', waiting.length === view.players.length);
+  if (saved.code && saved.key) {
+    const line = hostLine(at, saved);
+    if ((await firstNews(line)) !== LINE.OVER) {
+      const { code, key } = saved;
+      return runTable(game, { code, key, link: joinLink(code), line }, saved.started);
+    }
+    line.close();
+  }
+  const { code, key } = await openRoom(at);
+  runTable(game, { code, key, link: joinLink(code), line: hostLine(at, { code, key }) });
+  toast('Neuer Raum: Bitte alle noch einmal scannen.');
 }
 
-function renderTable(view) {
-  renderLobby(view);
-  $('t-round').textContent = `Runde ${view.round}`;
-  $('t-scores').innerHTML = view.players
-    .map((p) => {
-      const cls = ['score-chip'];
-      if (p.id === view.current) cls.push('is-current');
-      return `<span class="${cls.join(' ')}">${esc(p.name)} <b>${p.score}</b></span>`;
-    })
-    .join('');
-
-  $('t-seats').innerHTML = view.players
-    .map((p) => {
-      const cards = p.slots
-        .map((slot, i) => {
-          if (!slot.filled) return cardHTML(null, { empty: true });
-          // Der Tisch zeigt nur, was der ganze Tisch kennen darf – und die
-          // Sicht nennt die Karte genau dann, wenn das zutrifft.
-          const card = slot.cardId ? view.cards[slot.cardId] : null;
-          return cardHTML(card, { classes: slot.open ? ['card--open'] : [], label: String(i + 1) });
-        })
-        .join('');
-      const state = p.connected === false ? '<span class="tag">kein Fenster</span>' : '';
-      return `<div class="seat ${p.id === view.current ? 'is-turn' : ''}">
-          <div class="seat-name">${esc(p.name)} ${state}</div>
-          <div class="seat-hand">${cards}</div>
-        </div>`;
-    })
-    .join('');
-
-  $('t-deck').textContent = view.deckLeft;
-  const top = view.discardTop ? view.cards[view.discardTop] : null;
-  $('t-discard').innerHTML = top ? cardHTML(top) : '<span class="muted">leer</span>';
-
-  $('t-prompt').innerHTML = tablePrompt(view);
-  // Der Tisch hat kein `you` – gemeinsame Schritte leiten sich aus der Phase ab.
-  $('t-buttons').innerHTML = '';
-  if (view.phase === 'reveal' && view.reveal?.isPublic) {
-    addButton($('t-buttons'), 'Weiter', () => client.act('ackReveal'));
-  }
-  if (view.phase === 'roundEnd') {
-    addButton($('t-buttons'), 'Nächste Runde', () => client.act('nextRound'));
-  }
-
-  $('t-log').innerHTML = view.log
-    .slice(-8)
-    .reverse()
-    .map((e) => `<div class="log-line">${esc(e.text)}</div>`)
-    .join('');
-}
-
-function tablePrompt(view) {
-  const name = esc(view.players[view.current]?.name ?? '');
-  switch (view.phase) {
-    case 'handoff':
-      return `<b>${esc(view.players[view.handoff.to].name)}</b> ist dran – am eigenen Handy.`;
-    case 'peek':
-      return `<b>${esc(view.players[view.peek.player].name)}</b> sieht sich Startkarten an.`;
-    case 'reveal':
-      return view.reveal.isPublic ? esc(view.reveal.title) : 'Jemand sieht sich eine Karte an.';
-    case 'roundEnd':
-      return 'Runde vorbei.';
-    case 'gameEnd':
-      return 'Spiel vorbei.';
-    default:
-      return `<b>${name}</b> ist am Zug.`;
-  }
-}
-
-// ----------------------------------------------------------------- Hand
-
-function startAsHand() {
-  const room = $('room').value.trim() || 'tisch';
-  const id = `handy-${Math.random().toString(36).slice(2, 8)}`;
-  client = new CaboClient(new BroadcastChannelTransport(room, id), {
-    onView: (view) => client.audience != null && renderHand(view),
-    onLobby: renderSeatList,
-    onError: toast,
+/** Kein Dienst erreichbar. Sagen, was trotzdem geht – und was nicht. */
+function offerLocal(run) {
+  showModal({
+    title: 'Keine Verbindung',
+    body: `<p>Der Dienst, der Tablet und Handys verbindet, ist gerade nicht erreichbar. Ohne ihn
+      können andere Geräte nicht mitspielen.</p>
+      <p>Prüfe das Internet und versuche es noch einmal – oder spiel auf einem Gerät, das geht
+      immer ohne Netz.</p>
+      <p class="muted">Zum Ausprobieren: Tisch und Hände lassen sich auch in mehreren Fenstern
+      dieses Browsers öffnen.</p>`,
+    actions: [
+      { label: 'Nur dieser Browser', run },
+      { label: 'Auf einem Gerät', run: () => location.assign('index.html') },
+      { label: 'Nochmal versuchen', kind: 'primary', run: retry },
+    ],
   });
-  saveSeats();
-  show('screen-seat');
-  askForSeats();
 }
 
-/** Platzliste beim Tisch anfragen – ohne schon einen Platz zu belegen. */
-function askForSeats() {
+function retry() {
+  service = findService(SERVICES);
+  toast('Suche den Raum-Dienst …');
+  service.then((at) => toast(at ? 'Gefunden. Jetzt geht es.' : 'Immer noch keine Verbindung.'));
+}
+
+// ------------------------------------------------------------------- Hand
+
+const newDeviceId = () =>
+  `handy-${[...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+
+async function joinRoom(code) {
+  role = 'hand';
+  $('notice').classList.add('hidden');
+  $('seat-room').textContent = `Raum ${formatCode(code)}`;
   $('seat-list').innerHTML = '';
-  $('seat-hint').textContent = 'Suche den Tisch …';
-  const asked = client;
-  client.lobby();
+  $('seat-hint').textContent = 'Verbinde …';
+  show('screen-seat');
+
+  const at = await service;
+  if (role !== 'hand') return; // inzwischen zurückgegangen
+  if (!at) {
+    service = findService(SERVICES);
+    return home('Keine Verbindung zum Raum-Dienst. Ist das Handy online? Scanne den Code dann noch einmal.');
+  }
+  const before = rememberedHand(code);
+  openHand({
+    line: new RoomTransport({
+      service: at,
+      code,
+      hello: { hello: 'device', id: before?.id ?? newDeviceId() },
+    }),
+    code,
+    seat: before?.seat ?? null,
+    show,
+    onExit: home,
+  });
+}
+
+/** Hand in einem weiteren Fenster desselben Browsers. */
+function joinLocal() {
+  role = 'hand';
+  $('seat-room').textContent = 'Fenster in diesem Browser';
+  openHand({
+    line: new BroadcastChannelTransport(LOCAL_ROOM, newDeviceId()),
+    code: 'lokal',
+    show,
+    onExit: home,
+  });
   setTimeout(() => {
-    if (client !== asked || $('seat-list').children.length) return;
-    $('seat-hint').innerHTML =
-      `Kein Tisch im Raum <b>${esc($('room').value.trim() || 'tisch')}</b> gefunden. ` +
-      'Der Tisch muss in einem <b>anderen Fenster desselben Browsers</b> offen sein – ' +
-      'ein zweites Gerät kann sich noch nicht verbinden.';
-  }, 1200);
-}
-
-function renderSeatList(players) {
-  $('seat-hint').textContent = '';
-  $('seat-list').innerHTML = players
-    .map(
-      (p) => `<button class="btn btn--big seat-choice" data-seat="${p.id}" ${
-        p.taken ? 'data-taken="1"' : ''
-      }>
-        ${esc(p.name)}${p.taken ? ' <span class="muted small">(belegt)</span>' : ''}
-      </button>`,
-    )
-    .join('');
-  $('seat-list')
-    .querySelectorAll('[data-seat]')
-    .forEach((btn) =>
-      btn.addEventListener('click', () => {
-        client.join(Number(btn.dataset.seat));
-        show('screen-hand');
-      }),
-    );
-  $('seat-hint').textContent = 'Ein belegter Platz lässt sich übernehmen – das alte Fenster verliert ihn dann.';
-}
-
-function renderHand(view) {
-  const me = view.you;
-  $('h-who').textContent = me.name;
-  $('h-state').innerHTML = view.players
-    .map((p) => `<span class="score-chip">${esc(p.name)} <b>${p.score}</b></span>`)
-    .join('');
-
-  // Der Tisch in klein: wer wie viele Karten hat, wer dran ist.
-  $('h-table').innerHTML = view.players
-    .filter((p) => !p.mine)
-    .map(
-      (p) => `<div class="mini-seat ${p.id === view.current ? 'is-turn' : ''}">
-        <span>${esc(p.name)}</span>
-        <span class="mini-state muted">${p.connected === false ? 'kein Fenster' : ''}</span>
-        <span class="mini-cards">${p.slots
-          .map((slot) => `<i class="${slot.filled ? (slot.open ? 'pip pip--open' : 'pip') : 'pip pip--gone'}"></i>`)
-          .join('')}</span>
-      </div>`,
-    )
-    .join('');
-
-  const mySeat = view.players[me.id];
-  $('h-cards').innerHTML = mySeat.slots
-    .map((slot, i) => {
-      if (!slot.filled) return cardHTML(null, { empty: true });
-      const id = slot.cardId;
-      const card = id ? view.cards[id] : null;
-      const classes = [];
-      if (slot.known) classes.push('card--known', 'card--peekable');
-      if (slot.open) classes.push('card--open');
-      if (canPick(view, i)) classes.push('card--target');
-      return `<div class="hold-wrap" data-slot="${i}">${cardHTML(card, {
-        classes,
-        label: String(i + 1),
-      })}</div>`;
-    })
-    .join('');
-
-  // Gezogene Karte, falls sie mir gehört.
-  if (view.turn.drawn) {
-    const card = view.cards[view.turn.drawn];
-    $('h-cards').insertAdjacentHTML(
-      'beforeend',
-      `<div class="hold-wrap drawn" data-drawn="1">${cardHTML(card, {
-        classes: ['card--peekable'],
-        label: 'neu',
-      })}</div>`,
-    );
-  }
-
-  wireHandCards(view);
-  $('h-prompt').innerHTML = handPrompt(view);
-  renderHandButtons(view);
-  renderHandReveal(view);
-}
-
-function canPick(view, slot) {
-  if (!view.you.can.includes('selectCard')) return false;
-  if (view.phase === 'peek') return !view.peek.taken.includes(slot);
-  return true;
-}
-
-function wireHandCards(view) {
-  const settings = () => ({ holdToReveal: view.rules.holdToReveal, peekSeconds: view.rules.peekSeconds });
-
-  for (const wrap of $('h-cards').querySelectorAll('.hold-wrap')) {
-    const node = wrap.firstElementChild;
-    const slot = wrap.dataset.slot != null ? Number(wrap.dataset.slot) : null;
-
-    if (node.classList.contains('card--peekable')) {
-      // Auch die eigene Karte bleibt hinter dem Totmannschalter – das Handy
-      // liegt schließlich auf dem Tisch, nicht im Safe.
-      const id = slot != null ? view.players[view.you.id].slots[slot].cardId : view.turn.drawn;
-      const card = id ? view.cards[id] : null;
-      node.dataset.hidden = '1';
-      attachReveal(node, {
-        settings,
-        onShow: () => faceUp(node, card),
-        onHide: () => faceDown(node),
-      });
+    if (role === 'hand' && !$('seat-list').children.length && !$('screen-seat').classList.contains('hidden')) {
+      closeHand();
+      home('Kein Tisch gefunden. Eröffne ihn zuerst in einem anderen Fenster dieses Browsers.');
     }
-
-    if (slot != null && canPick(view, slot)) {
-      node.addEventListener('click', () => client.act('selectCard', view.you.id, slot));
-    }
-  }
+  }, 1500);
 }
 
-function handPrompt(view) {
-  const can = view.you.can;
-  if (view.phase === 'handoff' && can.includes('confirmHandoff')) return 'Du bist dran.';
-  if (view.phase === 'peek' && can.includes('selectCard')) {
-    return `Sieh dir ${view.peek.remaining} deiner Karten an.`;
-  }
-  if (view.phase === 'turn' && view.turn.mine) return 'Ziehen, Ablage nehmen oder Cabo rufen.';
-  if (view.phase === 'drawn' && view.turn.mine) {
-    return view.turn.drawnFrom === 'discard'
-      ? 'Tausche gegen eine deiner Karten.'
-      : 'Tausche gegen eine deiner Karten – oder wirf die gezogene ab.';
-  }
-  if (view.phase === 'multi' && view.turn.mine) return 'Wähle mindestens zwei gleiche Karten.';
-  if (view.phase === 'power' && view.turn.mine) return `${view.power.name}: wähle eine Karte.`;
-  if (view.phase === 'roundEnd') return 'Runde vorbei.';
-  const current = view.players[view.current]?.name ?? '';
-  return `${esc(current)} ist am Zug.`;
-}
-
-const BUTTON_LABEL = {
-  confirmHandoff: 'Bereit',
-  drawFromDeck: 'Karte ziehen',
-  takeDiscard: 'Ablage nehmen',
-  callCabo: 'Cabo rufen',
-  discardDrawn: 'Abwerfen',
-  startMultiDiscard: 'Mehrere gleiche ablegen',
-  cancelMultiDiscard: 'Abbrechen',
-  confirmMultiDiscard: 'Ansagen und aufdecken',
-  skipPower: 'Kraft verfallen lassen',
-  nextRound: 'Nächste Runde',
-};
-
-function renderHandButtons(view) {
-  const box = $('h-buttons');
-  box.innerHTML = '';
-  for (const action of view.you.can) {
-    // selectCard läuft über die Karten, ackReveal über das Overlay.
-    if (action === 'selectCard' || action === 'ackReveal') continue;
-    addButton(box, BUTTON_LABEL[action] ?? action, () => client.act(action), {
-      primary: action === 'drawFromDeck' || action === 'confirmHandoff',
-      danger: action === 'callCabo',
-    });
-  }
-}
-
-function addButton(box, label, run, { primary = false, danger = false } = {}) {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = `btn${primary ? ' btn--primary' : ''}${danger ? ' btn--danger' : ''}`;
-  btn.textContent = label;
-  btn.addEventListener('click', run);
-  box.append(btn);
-}
-
-function renderHandReveal(view) {
-  const overlay = $('h-reveal');
-  const r = view.reveal;
-  const open = view.phase === 'reveal' && r?.forMe;
-  overlay.classList.toggle('hidden', !open);
-  if (!open) return;
-
-  $('h-reveal-title').textContent = r.title;
-  $('h-reveal-note').textContent = r.note ?? '';
-  revealSeen = r.isPublic;
-  $('h-reveal-ok').disabled = !revealSeen;
-
-  const box = $('h-reveal-cards');
-  box.innerHTML = '';
-  for (const entry of r.cards) {
-    const card = entry.cardId ? view.cards[entry.cardId] : null;
-    const wrap = document.createElement('div');
-    wrap.className = 'hold-wrap';
-    wrap.innerHTML = cardHTML(r.isPublic ? card : null, {
-      classes: r.isPublic ? [] : ['card--peekable'],
-    });
-    box.append(wrap);
-    if (r.isPublic) continue;
-
-    const node = wrap.firstElementChild;
-    attachReveal(node, {
-      settings: () => ({
-        holdToReveal: view.rules.holdToReveal,
-        peekSeconds: view.rules.peekSeconds,
-      }),
-      onShow: () => faceUp(node, card),
-      onHide: () => faceDown(node),
-    });
-    node.addEventListener('pointerdown', () => {
-      revealSeen = true;
-      $('h-reveal-ok').disabled = false;
-    });
-  }
-
-  $('h-reveal-hint').textContent = r.isPublic
-    ? 'Alle dürfen mitschauen.'
-    : 'Halte den Finger auf die Karte.';
-}
-
-// ---------------------------------------------------------------- Start
+// ------------------------------------------------------------------ Start
 
 function init() {
-  loadSeats();
-  renderPlayerList();
+  loadSetup();
+  wireHand();
 
+  $('player-list').addEventListener('input', (event) => {
+    const { name } = event.target.dataset;
+    if (name == null) return;
+    seats[Number(name)].name = event.target.value;
+    saveSeats();
+  });
   $('btn-add-player').addEventListener('click', () => {
     if (seats.length >= MAX_PLAYERS) return;
     seats.push({ name: '' });
@@ -522,27 +303,55 @@ function init() {
     saveSeats();
     renderPlayerList();
   });
-  $('room').addEventListener('input', saveSeats);
-  $('btn-be-table').addEventListener('click', startAsTable);
-  $('btn-be-hand').addEventListener('click', startAsHand);
-  $('h-reveal-ok').addEventListener('click', () => {
-    if (revealSeen) client.act('ackReveal');
+
+  $('btn-be-table').addEventListener('click', (e) => busy(e.currentTarget, startTable));
+  $('btn-resume').addEventListener('click', (e) => busy(e.currentTarget, resumeTable));
+  $('btn-discard-save').addEventListener('click', () => {
+    forgetTable();
+    renderRole();
   });
-  $('btn-seat-retry').addEventListener('click', askForSeats);
+  $('join-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const code = normalizeCode($('code').value);
+    if (!code) return toast('Ein Code hat sechs Zeichen, zum Beispiel K7P M4X.');
+    location.hash = `r=${code}`; // führt über `hashchange` in den Raum
+  });
+  $('btn-local-hand').addEventListener('click', joinLocal);
   $('btn-seat-back').addEventListener('click', () => {
-    client?.close();
-    client = null;
-    show('screen-role');
-  });
-  $('btn-lobby-go').addEventListener('click', () => {
-    lobbyDismissed = true;
-    if (client?.view) renderTable(client.view);
+    closeHand();
+    home();
   });
 
-  // Nach dem Aufwachen (Bildschirmsperre) kann uns eine Sicht entgangen sein.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') client?.resync();
-  });
+  $('btn-lobby-go').addEventListener('click', startAnyway);
+  $('btn-code').addEventListener('click', showCode);
+  $('btn-table-menu').addEventListener('click', showTableMenu);
+  $('reveal-ok').addEventListener('click', () => (role === 'table' ? ackTable() : ackHand()));
+  $('modal-close').addEventListener('click', closeModal);
+
+  // Ein aufgewachtes Handy soll nicht erst auf eine Frist warten.
+  const wake = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (role === 'table') wakeTable();
+    else if (role === 'hand') wakeHand();
+  };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
+  window.addEventListener('pageshow', wake);
+
+  // Wer am Handy noch einmal scannt, landet mit neuem Anker auf derselben Seite.
+  const follow = () => {
+    const code = normalizeCode(new URLSearchParams(location.hash.slice(1)).get('r'));
+    if (!code) return false;
+    if (role === 'table') closeTable();
+    if (role === 'hand') closeHand();
+    joinRoom(code);
+    return true;
+  };
+  window.addEventListener('hashchange', follow);
+
+  renderRole();
+  if (!follow()) show('screen-role');
+  service.then((at) => $('no-service').classList.toggle('hidden', Boolean(at)));
 }
 
 init();

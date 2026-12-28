@@ -16,14 +16,24 @@
 export class CaboClient {
   /**
    * @param {object} transport   siehe transport.js
-   * @param {{hostId?: string, onView?: (view) => void, onError?: (msg) => void}} options
+   * @param {object} options
+   * @param {string} [options.hostId]
+   * @param {(view) => void} [options.onView]
+   * @param {(msg: string) => void} [options.onError]
+   * @param {(players: object[]) => void} [options.onLobby]
+   * @param {(why: 'replaced'|'ended') => void} [options.onGone]
+   *   der Platz ist weg: übernommen, oder die Partie ist beendet
    */
-  constructor(transport, { hostId = 'host', onView = null, onError = null, onLobby = null } = {}) {
+  constructor(
+    transport,
+    { hostId = 'host', onView = null, onError = null, onLobby = null, onGone = null } = {},
+  ) {
     this.transport = transport;
     this.hostId = hostId;
     this.onView = onView;
     this.onError = onError;
     this.onLobby = onLobby;
+    this.onGone = onGone;
     this.view = null;
     this.audience = null;
     this.seq = 0;
@@ -45,6 +55,12 @@ export class CaboClient {
         break;
       case 'error':
         this.onError?.(message.message);
+        break;
+      case 'replaced':
+      case 'ended':
+        this.audience = null;
+        this.view = null;
+        this.onGone?.(message.type);
         break;
       default:
         break;
